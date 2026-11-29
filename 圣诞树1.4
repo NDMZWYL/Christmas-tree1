@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Merry Christmas · Crystal Snowflakes</title>
+    <style>
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: #02040a;
+            font-family: monospace;
+        }
+        canvas {
+            display: block; width: 100vw; height: 100vh;
+        }
+        .vignette {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none;
+            background: radial-gradient(circle at center, transparent 30%, rgba(0,0,0,0.8) 100%);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="scene"></canvas>
+    <div class="vignette"></div>
+
+    <script>
+        (function() {
+            'use strict';
+
+            const canvas = document.getElementById('scene');
+            const ctx = canvas.getContext('2d', { alpha: false });
+
+            // ==================== 核心常量与时间轴 ====================
+            const PI = Math.PI;
+            const TAU = PI * 2;
+            const GOLDEN_RATIO_ANGLE = PI * (3 - Math.sqrt(5)); 
+            
+            const TREE_HEIGHT = 500;
+            const TREE_BASE_RADIUS = 210;
+            const TREE_BOTTOM_Y = 0.65;
+            const ROTATION_SPEED = 0.0012; 
+
+            // 动画时间轴（秒）
+            const T_STAR_START = 1.0;
+            const T_STAR_END = 4.0;
+            const T_SWIRL_START = 1.5;
+            const T_SWIRL_END = 6.0;
+            const T_ORNAMENT_START = 4.5;
+            const T_ORNAMENT_END = 8.0;
+            const T_TEXT_START = 7.5;
+
+            let W = 0, H = 0, DPR = 1;
+            let centerX = 0, treeBaseY = 0;
+            let elapsedTime = 0;
+            let lastTime = 0;
+
+            let FOV = 0;
+            const CAMERA_Z = 1100;
+
+            // 数据层
+            let treeParticles = [];
+            let spiralLights = [];
+            let snowflakeOrnaments = [];
+            let snowflakes = [];
+            let stars = [];
+            let codeLines = [];
+            let shootingStars = []; 
+
+            // ==================== 辅助函数 ====================
+            const clamp = (val, min, max) => Math.max(min, Math.min(max, val));
+            const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+            const easeInOutSine = (x) => -(Math.cos(PI * x) - 1) / 2;
+
+            function project(x, y, z, cosA, sinA) {
+                const rx = x * cosA - z * sinA;
+                const rz = x * sinA + z * cosA;
+                const scale = FOV / (CAMERA_Z + rz);
+                return {
+                    x: centerX + rx * scale,
+                    y: treeBaseY + y * scale,
+                    scale: scale,
+                    depth: rz
+                };
+            }
+
+            // ==================== 数据生成 ====================
+            function buildTreeParticles() {
+                treeParticles = [];
+                const count = 1800; 
+                for (let i = 0; i < count; i++) {
+                    const t = Math.pow(Math.random(), 1.2); 
+                    const targetY = -t * TREE_HEIGHT;
+                    const baseR = TREE_BASE_RADIUS * (1 - t);
+                    const targetR = baseR * (0.8 + Math.random() * 0.2); 
+                    const theta = i * GOLDEN_RATIO_ANGLE + Math.sin(t * 8) * 0.5;
+                    
+                    const startAngle = Math.random() * TAU;
+                    const startRadius = 80 + Math.random() * 350;
+
+                    const r = Math.random();
+                    let color = 'rgba(240, 248, 255, '; 
+                    if (r > 0.85) color = 'rgba(200, 230, 255, '; 
+                    if (r > 0.95) color = 'rgba(255, 255, 220, '; 
+
+                    treeParticles.push({
+                        targetX: Math.cos(theta) * targetR, 
+                        targetY, 
+                        targetZ: Math.sin(theta) * targetR,
+                        startX: Math.cos(startAngle) * startRadius, 
+                        startY: 0, 
+                        startZ: Math.sin(startAngle) * startRadius,
+                        color, 
+                        size: Math.random() > 0.9 ? 2.5 + Math.random() * 2 : 0.6 + Math.random() * 1.2,
+                        alpha: 0.3 + Math.random() * 0.6,
+                        delay: Math.random() * 2.0,
+                        twinkleSpeed: 1 + Math.random() * 3,
+                        twinklePhase: Math.random() * TAU
+                    });
+                }
+            }
+
+            function buildSpiralLights() {
+                spiralLights = [];
+                const points = 1600; 
+                for (let i = 0; i < points; i++) {
+                    const t = i / points;
+                    const baseR = TREE_BASE_RADIUS * (1 - t) + 6; 
+                    const theta = t * 7.5 * TAU; 
+                    spiralLights.push({ t, x: Math.cos(theta) * baseR, y: -t * TREE_HEIGHT, z: Math.sin(theta) * baseR });
+                }
+            }
+
+            function buildSnowflakeOrnaments() {
+                snowflakeOrnaments = [];
+                const count = 16; 
+                for (let i = 0; i < count; i++) {
+                    const t = 0.1 + (i / count) * 0.75; 
+                    const y = -t * TREE_HEIGHT;
+                    const baseR = TREE_BASE_RADIUS * (1 - t) * 1.05; 
+                    const theta = i * TAU * 1.618;
+
+                    snowflakeOrnaments.push({
+                        x: Math.cos(theta) * baseR,
+                        y: y,
+                        z: Math.sin(theta) * baseR,
+                        t: t,
+                        size: 10 + Math.random() * 12, 
+                        rotOffset: Math.random() * TAU, 
+                        rotSpeed: -0.5 + Math.random() * 1.0, 
+                        swingAmp: 0.05 + Math.random() * 0.1 
+                    });
+                }
+            }
+
+            function buildSnowflakes() {
+                snowflakes = [];
+                for (let i = 0; i < 240; i++) {
+                    snowflakes.push({
+                        x: Math.random() * W, y: Math.random() * H,
+                        r: 0.5 + Math.random() * 2,
+                        speedY: 0.2 + Math.random() * 0.8,
+                        speedX: -0.2 + Math.random() * 0.4,
+                        alpha: 0.1 + Math.random() * 0.5,
+                        sway: 0.5 + Math.random(), phase: Math.random() * TAU
+                    });
+                }
+                stars = [];
+                for (let i = 0; i < 150; i++) {
+                    stars.push({
+                        x: Math.random() * W, y: Math.random() * H * 0.8,
+                        r: 0.4 + Math.random() * 1.2,
+                        alpha: 0.2 + Math.random() * 0.5, phase: Math.random() * TAU
+                    });
+                }
+            }
+
+            function buildShootingStars() {
+                shootingStars = [];
+                for (let i = 0; i < 3; i++) {
+                    shootingStars.push({
+                        x: Math.random() * W,
+                        y: Math.random() * H * 0.5,
+                        len: 80 + Math.random() * 120,
+                        speed: 4 + Math.random() * 6,
+                        angle: PI / 4 + (Math.random() - 0.5) * 0.4, 
+                        alpha: 0.4 + Math.random() * 0.6,
+                        delay: Math.random() * 10
+                    });
+                }
+            }
+
+            function buildCodeOverlay() {
+                codeLines = [
+                    "# Gather a small light from the dark.",
+                    "def ember(speed, angle, age):",
+                    "    reach = 1 - exp(-1.6 * age)",
+                    "    x = speed * cos(angle) * reach",
+                    "    y = speed * sin(angle) * reach",
+                    "    return x, y + 0.14 * age ** 2",
+                    "",
+                    "def bloom(distance, radius):",
+                    "    falloff = distance / radius",
+                    "    return exp(-falloff ** 2)",
+                    "",
+                    "def starlight(angle, time):",
+                    "    pulse = 0.86 + 0.14 * cos(time)",
+                    "    rays = abs(cos(4 * angle))",
+                    "    return pulse * rays ** 12",
+                    "",
+                    "def garland(height, time):",
+                    "    turn = 10 * pi * height",
+                    "    phase = turn + time * 0.25",
+                    "    radius = 1 - height",
+                    "    return radius * cos(phase), height",
+                    "",
+                    "def snowflake(index, time, height):",
+                    "    drift = sin(index + time * 0.18)",
+                    "    fall = (index + time * 0.03) % 1",
+                    "    return drift, height * fall"
+                ];
+            }
+
+            // ==================== 渲染循环 ====================
+            function render(now) {
+                const dt = (now - lastTime) * 0.001;
+                lastTime = now;
+                elapsedTime += Math.min(dt, 0.1); 
+                
+                const cosA = Math.cos(elapsedTime * ROTATION_SPEED);
+                const sinA = Math.sin(elapsedTime * ROTATION_SPEED);
+
+                // 绘制深色背景
+                ctx.fillStyle = '#02040a';
+                ctx.fillRect(0, 0, W, H);
+
+                drawAurora();
+                drawCodeOverlay(); 
+                drawStars();
+                drawShootingStars(); 
+                
+                // 绘制水面与倒影（包含树在水中的倒影）
+                drawWaterAndReflection(cosA, sinA);
+                
+                // 绘制树上半部分（水面以上）
+                drawTreeParticles(cosA, sinA);
+                drawSpiralLights(cosA, sinA); 
+                drawSnowflakeOrnaments(cosA, sinA);
+                drawTopStar(cosA, sinA); 
+
+                // 绘制水面以上与水面交界处的薄雾/光晕，增强融合感
+                drawWaterMist();
+
+                drawSnowflakes();
+                drawTypography();
+
+                requestAnimationFrame(render);
+            }
+
+            // ==================== 分层绘制 ====================
+            function drawAurora() {
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+                const bands = [
+                    { yBase: H * 0.12, color: 'rgba(40, 220, 160, ', speed: 0.0005, amp: 60, thick: 120 },
+                    { yBase: H * 0.25, color: 'rgba(30, 140, 255, ', speed: -0.0003, amp: 80, thick: 150 },
+                    { yBase: H * 0.05, color: 'rgba(200, 60, 255, ', speed: 0.0008, amp: 50, thick: 90 },
+                    { yBase: H * 0.35, color: 'rgba(100, 255, 200, ', speed: 0.0002, amp: 40, thick: 80 }
+                ];
+                bands.forEach((band, idx) => {
+                    ctx.beginPath();
+                    for (let x = -50; x <= W + 50; x += 20) {
+                        const p = x / W;
+                        const wave1 = Math.sin(p * 3.5 + elapsedTime * band.speed * 80 + idx) * band.amp;
+                        const wave2 = Math.cos(p * 6.0 - elapsedTime * band.speed * 100 + idx * 2) * (band.amp * 0.5);
+                        const y = band.yBase + wave1 + wave2;
+                        if (x === -50) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                    }
+                    for (let x = W + 50; x >= -50; x -= 20) {
+                        const p = x / W;
+                        const wave1 = Math.sin(p * 3.5 + elapsedTime * band.speed * 80 + idx) * band.amp;
+                        const wave2 = Math.cos(p * 6.0 - elapsedTime * band.speed * 100 + idx * 2) * (band.amp * 0.5);
+                        const y = band.yBase + wave1 + wave2 + band.thick * (0.7 + 0.3 * Math.sin(p * 5 + elapsedTime));
+                        ctx.lineTo(x, y);
+                    }
+                    ctx.closePath();
+                    const grad = ctx.createLinearGradient(0, band.yBase - band.amp, 0, band.yBase + band.thick + band.amp);
+                    grad.addColorStop(0, band.color + '0)');
+                    grad.addColorStop(0.3, band.color + '0.25)');
+                    grad.addColorStop(0.6, band.color + '0.05)');
+                    grad.addColorStop(1, band.color + '0)');
+                    ctx.fillStyle = grad;
+                    ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            function drawCodeOverlay() {
+                ctx.save();
+                ctx.font = '12px "Courier New", monospace';
+                ctx.textAlign = 'left';
+                ctx.textBaseline = 'top';
+                
+                const fade = clamp((elapsedTime - 0.5) / 3.0, 0, 1);
+                ctx.globalAlpha = 0.12 * fade;
+                ctx.fillStyle = '#a0d0ff';
+                
+                const lineHeight = 18;
+                const totalHeight = codeLines.length * lineHeight;
+                
+                const scrollY = (elapsedTime * 10) % totalHeight; 
+                const startY = H * 0.08;
+                
+                codeLines.forEach((line, i) => {
+                    let baseY = startY + i * lineHeight - scrollY;
+                    if (baseY < startY - lineHeight) baseY += totalHeight;
+                    if (baseY > startY + totalHeight + lineHeight) return;
+                    
+                    const breathY = Math.sin(elapsedTime * 0.8 + i) * 1.5;
+                    let edgeFade = 1;
+                    if (baseY < startY + 40) edgeFade = (baseY - startY) / 40;
+                    if (baseY > startY + totalHeight - 40) edgeFade = (startY + totalHeight - baseY) / 40;
+                    
+                    ctx.globalAlpha = 0.12 * fade * Math.max(0, edgeFade);
+                    ctx.fillText(line, W * 0.03, baseY + breathY);
+                });
+                ctx.restore();
+            }
+
+            function drawStars() {
+                ctx.save();
+                stars.forEach(s => {
+                    const twinkle = 0.3 + 0.7 * Math.sin(elapsedTime * 2 + s.phase);
+                    ctx.globalAlpha = s.alpha * twinkle;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, TAU); ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            function drawShootingStars() {
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+                ctx.lineCap = 'round';
+                shootingStars.forEach(s => {
+                    if (elapsedTime < s.delay) return;
+                    
+                    s.x += Math.cos(s.angle) * s.speed;
+                    s.y += Math.sin(s.angle) * s.speed;
+
+                    if (s.x > W + 100 || s.y > H + 100) {
+                        s.x = Math.random() * W * 0.5;
+                        s.y = -100;
+                        s.delay = elapsedTime + Math.random() * 5;
+                        s.speed = 4 + Math.random() * 6;
+                        s.len = 80 + Math.random() * 120;
+                        s.alpha = 0.4 + Math.random() * 0.6;
+                    }
+
+                    const tailX = s.x - Math.cos(s.angle) * s.len;
+                    const tailY = s.y - Math.sin(s.angle) * s.len;
+
+                    const grad = ctx.createLinearGradient(s.x, s.y, tailX, tailY);
+                    grad.addColorStop(0, `rgba(255, 255, 255, ${s.alpha})`);
+                    grad.addColorStop(0.2, `rgba(180, 220, 255, ${s.alpha * 0.6})`);
+                    grad.addColorStop(1, 'rgba(0,0,0,0)');
+
+                    ctx.beginPath();
+                    ctx.moveTo(s.x, s.y);
+                    ctx.lineTo(tailX, tailY);
+                    ctx.strokeStyle = grad;
+                    ctx.lineWidth = 2;
+                    ctx.stroke();
+
+                    ctx.beginPath();
+                    ctx.arc(s.x, s.y, 1.5, 0, TAU);
+                    ctx.fillStyle = `rgba(255, 255, 255, ${s.alpha})`;
+                    ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            // ==================== 水面与倒影 ====================
+            function drawWaterAndReflection(cosA, sinA) {
+                ctx.save();
+                
+                // 1. 基础水面渐变
+                const waterGrad = ctx.createLinearGradient(0, treeBaseY, 0, H);
+                waterGrad.addColorStop(0, '#0a1224');
+                waterGrad.addColorStop(0.4, '#060a14');
+                waterGrad.addColorStop(1, '#02040a');
+                ctx.fillStyle = waterGrad;
+                ctx.fillRect(0, treeBaseY, W, H - treeBaseY);
+
+                // 2. 绘制树的倒影（镜像投影 + 水波扭曲）
+                ctx.save();
+                ctx.beginPath();
+                ctx.rect(0, treeBaseY, W, H - treeBaseY);
+                ctx.clip();
+
+                ctx.globalAlpha = 0.35;
+                ctx.globalCompositeOperation = 'screen';
+
+                // 倒影的树粒子
+                const projectedReflect = [];
+                for (let i = 0; i < treeParticles.length; i++) {
+                    const p = treeParticles[i];
+                    const elapsed = elapsedTime - T_SWIRL_START - p.delay;
+                    let progress = clamp(elapsed / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+                    progress = easeOutCubic(progress);
+
+                    const currentX = p.startX + (p.targetX - p.startX) * progress;
+                    const currentZ = p.startZ + (p.targetZ - p.startZ) * progress;
+                    const spiralAngle = progress * PI * 3;
+                    const spiralRadius = (1 - progress) * 40;
+                    
+                    const px = currentX + Math.cos(spiralAngle) * spiralRadius;
+                    const py = p.startY + (p.targetY - p.startY) * progress;
+                    const pz = currentZ + Math.sin(spiralAngle) * spiralRadius;
+                    
+                    const rx = px * cosA - pz * sinA;
+                    const rz = px * sinA + pz * cosA;
+                    const scale = FOV / (CAMERA_Z + rz);
+                    
+                    const waterDistortX = Math.sin(py * 0.05 + elapsedTime * 2) * 3;
+                    const waterDistortY = Math.cos(py * 0.03 + elapsedTime * 1.5) * 2;
+
+                    if (scale > 0 && progress > 0.1) {
+                        projectedReflect.push({
+                            x: centerX + rx * scale + waterDistortX,
+                            y: treeBaseY + Math.abs(py * scale) + waterDistortY, 
+                            scale: scale,
+                            color: p.color,
+                            size: p.size,
+                            alpha: p.alpha * progress * 0.6
+                        });
+                    }
+                }
+
+                for (let i = 0; i < projectedReflect.length; i++) {
+                    const p = projectedReflect[i];
+                    const s = p.size * p.scale * 1.2;
+                    ctx.globalAlpha = p.alpha;
+                    ctx.fillStyle = p.color + '1)';
+                    ctx.beginPath(); ctx.arc(p.x, p.y, s, 0, TAU); ctx.fill();
+                }
+
+                // 倒影的螺旋线条
+                const reflectPoints = [];
+                for (let i = 0; i < spiralLights.length; i++) {
+                    const sl = spiralLights[i];
+                    const lightProgress = clamp((elapsedTime - T_SWIRL_START) / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+                    if (sl.t > lightProgress) continue;
+                    
+                    const p = project(sl.x, sl.y, sl.z, cosA, sinA);
+                    const waterDistortX = Math.sin(sl.y * 0.05 + elapsedTime * 2) * 4;
+                    const waterDistortY = Math.cos(sl.y * 0.03 + elapsedTime * 1.5) * 3;
+                    
+                    reflectPoints.push({
+                        x: p.x + waterDistortX,
+                        y: treeBaseY + Math.abs(sl.y * p.scale) + waterDistortY
+                    });
+                }
+
+                if (reflectPoints.length > 2) {
+                    ctx.beginPath();
+                    ctx.moveTo(reflectPoints[0].x, reflectPoints[0].y);
+                    for (let i = 1; i < reflectPoints.length; i++) {
+                        ctx.lineTo(reflectPoints[i].x, reflectPoints[i].y);
+                    }
+                    ctx.strokeStyle = 'rgba(150, 210, 255, 0.15)';
+                    ctx.lineWidth = 4;
+                    ctx.stroke();
+                    ctx.strokeStyle = 'rgba(220, 245, 255, 0.3)';
+                    ctx.lineWidth = 1.5;
+                    ctx.stroke();
+                }
+
+                ctx.restore(); // 结束裁剪
+
+                // 3. 水面涟漪和光带
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+                
+                for (let i = 0; i < 15; i++) {
+                    const ry = treeBaseY + 2 + i * 22;
+                    const depthFactor = i / 15;
+                    const rw = W * 0.12 * (1 + depthFactor) + Math.sin(i * 0.5 + elapsedTime * 0.8) * 60;
+                    const waveOffset = Math.sin(elapsedTime * 1.5 + i * 0.8) * 25 * (1 - depthFactor * 0.5);
+                    const alpha = (1 - depthFactor) * 0.08 * (0.8 + 0.4 * Math.sin(elapsedTime * 2 + i));
+                    
+                    const centerOffset = centerX + waveOffset;
+                    
+                    ctx.beginPath();
+                    ctx.ellipse(centerOffset, ry, rw, 2 + depthFactor * 3, 0, 0, TAU);
+                    
+                    const rGrad = ctx.createLinearGradient(centerOffset - rw, ry, centerOffset + rw, ry);
+                    rGrad.addColorStop(0, `rgba(100, 180, 255, 0)`);
+                    rGrad.addColorStop(0.3, `rgba(140, 200, 255, ${alpha})`);
+                    rGrad.addColorStop(0.5, `rgba(220, 240, 255, ${alpha * 1.2})`);
+                    rGrad.addColorStop(0.7, `rgba(140, 200, 255, ${alpha})`);
+                    rGrad.addColorStop(1, `rgba(100, 180, 255, 0)`);
+                    
+                    ctx.fillStyle = rGrad;
+                    ctx.fill();
+                }
+
+                for (let i = 0; i < 40; i++) {
+                    const px = centerX + (Math.random() - 0.5) * W * 0.8;
+                    const py = treeBaseY + 20 + Math.random() * (H - treeBaseY);
+                    const pAlpha = Math.random() * 0.15 * (1 - (py - treeBaseY) / (H - treeBaseY));
+                    ctx.fillStyle = `rgba(200, 230, 255, ${pAlpha})`;
+                    ctx.beginPath();
+                    ctx.arc(px, py, 1 + Math.random() * 2, 0, TAU);
+                    ctx.fill();
+                }
+                ctx.restore();
+                ctx.restore();
+            }
+
+            // 水面交界处的水雾
+            function drawWaterMist() {
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+                const mistY = treeBaseY - 20;
+                const grad = ctx.createLinearGradient(0, mistY, 0, treeBaseY + 60);
+                grad.addColorStop(0, 'rgba(120, 180, 255, 0)');
+                grad.addColorStop(0.4, 'rgba(120, 180, 255, 0.08)');
+                grad.addColorStop(0.7, 'rgba(80, 150, 255, 0.15)');
+                grad.addColorStop(1, 'rgba(40, 100, 200, 0)');
+                ctx.fillStyle = grad;
+                ctx.fillRect(centerX - W * 0.4, mistY, W * 0.8, 80);
+
+                const glowGrad = ctx.createRadialGradient(centerX, treeBaseY, 0, centerX, treeBaseY, TREE_BASE_RADIUS * 1.5);
+                glowGrad.addColorStop(0, 'rgba(150, 210, 255, 0.2)');
+                glowGrad.addColorStop(0.5, 'rgba(100, 170, 255, 0.05)');
+                glowGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = glowGrad;
+                ctx.beginPath();
+                ctx.arc(centerX, treeBaseY, TREE_BASE_RADIUS * 1.5, 0, TAU);
+                ctx.fill();
+                ctx.restore();
+            }
+
+            // 树的主体
+            function drawTreeParticles(cosA, sinA) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                
+                const projected = [];
+                for (let i = 0; i < treeParticles.length; i++) {
+                    const p = treeParticles[i];
+                    const elapsed = elapsedTime - T_SWIRL_START - p.delay;
+                    let progress = clamp(elapsed / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+                    progress = easeOutCubic(progress);
+
+                    const currentX = p.startX + (p.targetX - p.startX) * progress;
+                    const currentZ = p.startZ + (p.targetZ - p.startZ) * progress;
+                    const spiralAngle = progress * PI * 3;
+                    const spiralRadius = (1 - progress) * 40;
+                    
+                    const px = currentX + Math.cos(spiralAngle) * spiralRadius;
+                    const py = p.startY + (p.targetY - p.startY) * progress;
+                    const pz = currentZ + Math.sin(spiralAngle) * spiralRadius;
+                    
+                    const rx = px * cosA - pz * sinA;
+                    const rz = px * sinA + pz * cosA;
+                    const scale = FOV / (CAMERA_Z + rz);
+                    
+                    const twinkle = 0.5 + 0.5 * Math.sin(elapsedTime * p.twinkleSpeed + p.twinklePhase);
+                    const alpha = p.alpha * twinkle * (0.1 + 0.9 * progress);
+
+                    if (alpha > 0.01 && scale > 0) {
+                        projected.push({
+                            x: centerX + rx * scale,
+                            y: treeBaseY + py * scale,
+                            scale: scale,
+                            depth: rz,
+                            color: p.color,
+                            size: p.size,
+                            alpha: alpha
+                        });
+                    }
+                }
+
+                projected.sort((a, b) => b.depth - a.depth);
+
+                for (let i = 0; i < projected.length; i++) {
+                    const p = projected[i];
+                    const s = p.size * p.scale * 1.2;
+                    
+                    ctx.globalAlpha = p.alpha * 0.1;
+                    ctx.fillStyle = p.color + '0.4)';
+                    ctx.beginPath(); ctx.arc(p.x, p.y, s * 3, 0, TAU); ctx.fill();
+                    
+                    ctx.globalAlpha = p.alpha;
+                    ctx.fillStyle = p.color + '1)';
+                    ctx.beginPath(); ctx.arc(p.x, p.y, s, 0, TAU); ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            function drawSpiralLights(cosA, sinA) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                
+                const lightProgress = clamp((elapsedTime - T_SWIRL_START) / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+                if (lightProgress <= 0) { ctx.restore(); return; }
+
+                const projectedPoints = [];
+                for (let i = 0; i < spiralLights.length; i++) {
+                    const sl = spiralLights[i];
+                    if (sl.t > lightProgress) break; 
+                    const p = project(sl.x, sl.y, sl.z, cosA, sinA);
+                    projectedPoints.push({ ...p, t: sl.t });
+                }
+
+                if (projectedPoints.length < 2) { ctx.restore(); return; }
+
+                ctx.beginPath();
+                ctx.moveTo(projectedPoints[0].x, projectedPoints[0].y);
+                for (let i = 1; i < projectedPoints.length; i++) ctx.lineTo(projectedPoints[i].x, projectedPoints[i].y);
+                ctx.strokeStyle = 'rgba(80, 160, 255, 0.15)'; 
+                ctx.lineWidth = 12; 
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(projectedPoints[0].x, projectedPoints[0].y);
+                for (let i = 1; i < projectedPoints.length; i++) ctx.lineTo(projectedPoints[i].x, projectedPoints[i].y);
+                ctx.strokeStyle = 'rgba(150, 210, 255, 0.4)'; 
+                ctx.lineWidth = 5; 
+                ctx.stroke();
+
+                ctx.beginPath();
+                ctx.moveTo(projectedPoints[0].x, projectedPoints[0].y);
+                for (let i = 1; i < projectedPoints.length; i++) ctx.lineTo(projectedPoints[i].x, projectedPoints[i].y);
+                
+                const grad = ctx.createLinearGradient(
+                    projectedPoints[0].x, projectedPoints[0].y,
+                    projectedPoints[projectedPoints.length-1].x, projectedPoints[projectedPoints.length-1].y
+                );
+                grad.addColorStop(0, 'rgba(220, 245, 255, 0.5)');
+                grad.addColorStop(0.3, 'rgba(220, 245, 255, 0.9)');
+                grad.addColorStop(1, 'rgba(255, 255, 255, 0.1)'); 
+                
+                ctx.strokeStyle = grad;
+                ctx.lineWidth = 2; 
+                ctx.stroke();
+
+                ctx.restore();
+            }
+
+            function drawSingleSnowflake(size) {
+                function drawBranch(len) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(0, -len);
+                    ctx.stroke();
+
+                    const nodes = [0.3, 0.55, 0.8];
+                    nodes.forEach((ratio, index) => {
+                        const yPos = -len * ratio;
+                        const branchLen = len * (0.4 - index * 0.08);
+                        const branchAngle = PI / 3;
+
+                        ctx.beginPath();
+                        ctx.moveTo(0, yPos);
+                        ctx.lineTo(Math.cos(-PI/2 - branchAngle) * branchLen, yPos + Math.sin(-PI/2 - branchAngle) * branchLen);
+                        ctx.stroke();
+
+                        ctx.beginPath();
+                        ctx.moveTo(0, yPos);
+                        ctx.lineTo(Math.cos(-PI/2 + branchAngle) * branchLen, yPos + Math.sin(-PI/2 + branchAngle) * branchLen);
+                        ctx.stroke();
+                    });
+                }
+
+                for (let i = 0; i < 6; i++) {
+                    ctx.save();
+                    ctx.rotate(i * (PI / 3));
+                    drawBranch(size);
+                    ctx.restore();
+                }
+
+                const grad = ctx.createRadialGradient(0,0,0, 0,0,size*0.3);
+                grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+                grad.addColorStop(1, 'rgba(150, 200, 255, 0)');
+                ctx.beginPath();
+                ctx.arc(0, 0, size * 0.3, 0, TAU);
+                ctx.fillStyle = grad;
+                ctx.fill();
+            }
+
+            function drawSnowflakeOrnaments(cosA, sinA) {
+                const projected = [];
+                for (let i = 0; i < snowflakeOrnaments.length; i++) {
+                    const o = snowflakeOrnaments[i];
+                    const p = project(o.x, o.y, o.z, cosA, sinA);
+                    projected.push({ ...p, ornament: o });
+                }
+                projected.sort((a, b) => b.depth - a.depth);
+
+                const ornamentProgress = clamp((elapsedTime - T_ORNAMENT_START) / (T_ORNAMENT_END - T_ORNAMENT_START), 0, 1);
+
+                projected.forEach(item => {
+                    const o = item.ornament;
+                    const s = item.scale;
+                    
+                    let showProgress = clamp((ornamentProgress - o.t) / 0.3, 0, 1);
+                    showProgress = easeInOutSine(showProgress);
+
+                    if (showProgress <= 0 || s <= 0.05) return;
+
+                    const size = o.size * s * showProgress;
+                    const swing = Math.sin(elapsedTime * 1.5 + o.rotOffset) * o.swingAmp;
+                    const rotation = o.rotOffset + elapsedTime * o.rotSpeed;
+
+                    ctx.save();
+                    ctx.translate(item.x, item.y);
+                    ctx.rotate(swing + rotation);
+                    ctx.globalAlpha = showProgress;
+                    
+                    ctx.strokeStyle = 'rgba(220, 245, 255, 0.9)'; 
+                    ctx.lineWidth = Math.max(0.6, 1.2 * s);
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    
+                    ctx.shadowColor = 'rgba(160, 220, 255, 0.8)';
+                    ctx.shadowBlur = 10 * s;
+
+                    drawSingleSnowflake(size);
+                    ctx.restore();
+                });
+            }
+
+            function drawTopStar(cosA, sinA) {
+                const starProg = clamp((elapsedTime - T_STAR_START) / (T_STAR_END - T_STAR_START), 0, 1);
+                if (starProg <= 0) return;
+                const easedStar = easeOutCubic(starProg);
+
+                const targetY = -TREE_HEIGHT - 30;
+                const currentY = targetY * easedStar;
+                const swayX = Math.sin(starProg * PI * 4) * 30 * (1 - easedStar);
+
+                const pr = project(swayX, currentY, 0, cosA, sinA);
+                const baseSize = (25 - 10 * easedStar) * pr.scale;
+
+                ctx.save();
+                ctx.translate(pr.x, pr.y);
+                ctx.globalCompositeOperation = 'lighter';
+                
+                for (let i = 0; i < 4; i++) {
+                    const angle = (i / 4) * TAU + elapsedTime * 0.1;
+                    const rayLen = baseSize * (3.5 + 1.5 * Math.sin(elapsedTime * 3 + i));
+                    const alpha = 0.15 + 0.25 * Math.sin(elapsedTime * 2 + i);
+                    ctx.save(); 
+                    ctx.rotate(angle);
+                    ctx.beginPath(); 
+                    ctx.moveTo(0, 0); 
+                    ctx.lineTo(baseSize * 0.15, -rayLen); 
+                    ctx.lineTo(-baseSize * 0.15, -rayLen); 
+                    ctx.closePath();
+                    ctx.fillStyle = `rgba(200, 230, 255, ${alpha})`; 
+                    ctx.fill();
+                    ctx.restore();
+                }
+                
+                for (let i = 0; i < 8; i++) {
+                    const angle = (i / 8) * TAU + PI/8 + elapsedTime * 0.15;
+                    const rayLen = baseSize * (2.0 + 1.0 * Math.sin(elapsedTime * 4 + i * 1.5));
+                    const alpha = 0.1 + 0.15 * Math.sin(elapsedTime * 2.5 + i);
+                    ctx.save(); 
+                    ctx.rotate(angle);
+                    ctx.beginPath(); 
+                    ctx.moveTo(0, 0); 
+                    ctx.lineTo(baseSize * 0.08, -rayLen); 
+                    ctx.lineTo(-baseSize * 0.08, -rayLen); 
+                    ctx.closePath();
+                    ctx.fillStyle = `rgba(180, 220, 255, ${alpha})`; 
+                    ctx.fill();
+                    ctx.restore();
+                }
+
+                const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, baseSize * 5);
+                glow.addColorStop(0, 'rgba(255, 255, 255, 1)');
+                glow.addColorStop(0.1, 'rgba(220, 240, 255, 0.9)');
+                glow.addColorStop(0.3, 'rgba(150, 210, 255, 0.3)');
+                glow.addColorStop(0.6, 'rgba(100, 180, 255, 0.1)');
+                glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = glow; 
+                ctx.beginPath(); 
+                ctx.arc(0, 0, baseSize * 5, 0, TAU); 
+                ctx.fill();
+
+                const drawStarShape = (size, alpha, rotationOffset = 0, fillColor = '#ffffff') => {
+                    ctx.save();
+                    ctx.rotate(rotationOffset);
+                    ctx.beginPath();
+                    for (let i = 0; i < 10; i++) {
+                        const r = i % 2 === 0 ? size : size * 0.4;
+                        const a = -PI / 2 + i * PI / 5;
+                        if (i === 0) ctx.moveTo(Math.cos(a)*r, Math.sin(a)*r); 
+                        else ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+                    }
+                    ctx.closePath(); 
+                    ctx.fillStyle = fillColor; 
+                    ctx.globalAlpha = alpha;
+                    ctx.fill();
+                    ctx.restore();
+                };
+
+                drawStarShape(baseSize * 1.1, 0.2, 0, 'rgba(200, 230, 255, 1)');
+                drawStarShape(baseSize * 0.9, 0.5, 0, 'rgba(230, 245, 255, 1)');
+                drawStarShape(baseSize * 0.6, 0.9, 0, 'rgba(255, 255, 255, 1)');
+                
+                ctx.beginPath();
+                ctx.arc(0, 0, baseSize * 0.15, 0, TAU);
+                ctx.fillStyle = 'rgba(255, 255, 255, 1)';
+                ctx.globalAlpha = 1;
+                ctx.fill();
+
+                ctx.restore();
+            }
+
+            function drawSnowflakes() {
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+                snowflakes.forEach(f => {
+                    f.y += f.speedY; 
+                    f.x += f.speedX + Math.sin(elapsedTime * 0.8 + f.phase) * f.sway * 0.5;
+                    f.phase += 0.01;
+                    if (f.y > H + 10) { f.y = -20; f.x = Math.random() * W; }
+                    if (f.x < -20) f.x = W + 20;
+                    if (f.x > W + 20) f.x = -20;
+
+                    const twinkle = 0.5 + 0.5 * Math.sin(elapsedTime * 3 + f.phase);
+                    ctx.globalAlpha = f.alpha * twinkle;
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, TAU); ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            function drawTypography() {
+                const textProg = clamp((elapsedTime - T_TEXT_START) / 2.0, 0, 1);
+                if (textProg <= 0) return;
+
+                ctx.save();
+                ctx.textAlign = 'center'; 
+                ctx.textBaseline = 'middle';
+                const fontSize = Math.max(32, Math.min(76, W * 0.05));
+                const textY = H * 0.85;
+
+                ctx.font = `italic 400 ${fontSize}px "Snell Roundhand", "Brush Script MT", "Segoe Script", cursive, serif`;
+
+                ctx.shadowColor = 'rgba(100, 180, 255, 0.6)';
+                ctx.shadowBlur = 25;
+                ctx.globalAlpha = textProg * 0.3;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText('Merry Christmas', centerX, textY + 2);
+
+                const textGrad = ctx.createLinearGradient(centerX - W*0.3, textY - 40, centerX + W*0.3, textY + 40);
+                textGrad.addColorStop(0, 'rgba(180, 220, 255, 0.6)');
+                textGrad.addColorStop(0.5, 'rgba(255, 255, 255, 1)');
+                textGrad.addColorStop(1, 'rgba(180, 220, 255, 0.6)');
+
+                ctx.globalAlpha = textProg; 
+                ctx.shadowBlur = 10;
+                ctx.fillStyle = textGrad;
+                ctx.fillText('Merry Christmas', centerX, textY);
+                ctx.restore();
+            }
+
+            // ==================== 启动 ====================
+            function resize() {
+                DPR = Math.min(window.devicePixelRatio || 1, 2.5); 
+                W = window.innerWidth; H = window.innerHeight;
+                canvas.width = W * DPR; 
+                canvas.height = H * DPR;
+                canvas.style.width = W + 'px'; 
+                canvas.style.height = H + 'px';
+                ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+                centerX = W / 2;
+                treeBaseY = H * TREE_BOTTOM_Y;
+                FOV = CAMERA_Z / 1.5;
+
+                buildSnowflakes();
+            }
+
+            let resizeTimer;
+            window.addEventListener('resize', () => {
+                clearTimeout(resizeTimer); 
+                resizeTimer = setTimeout(resize, 200);
+            });
+
+            function init() {
+                resize();
+                buildTreeParticles();
+                buildSpiralLights();
+                buildSnowflakeOrnaments(); 
+                buildCodeOverlay();
+                buildShootingStars(); 
+                lastTime = performance.now();
+                requestAnimationFrame(render);
+            }
+
+            init();
+        })();
+    </script>
+</body>
+</html>
