@@ -1,0 +1,598 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Merry Christmas · Crystal Snowflakes</title>
+    <style>
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: #02040a;
+        }
+        canvas {
+            display: block; width: 100vw; height: 100vh;
+        }
+    </style>
+</head>
+<body>
+    <canvas id="scene"></canvas>
+
+    <script>
+        (function() {
+            'use strict';
+
+            const canvas = document.getElementById('scene');
+            const ctx = canvas.getContext('2d', { alpha: false });
+
+            // ==================== 核心常量与时间轴 ====================
+            const PI = Math.PI;
+            const TAU = PI * 2;
+            const GOLDEN_RATIO_ANGLE = PI * (3 - Math.sqrt(5)); 
+            
+            const TREE_HEIGHT = 500;
+            const TREE_BASE_RADIUS = 210;
+            const TREE_BOTTOM_Y = 0.68; 
+            const ROTATION_SPEED = 0.0012; 
+
+            // 动画时间轴（秒）
+            const T_STAR_START = 1.0;
+            const T_STAR_END = 4.0;
+            const T_SWIRL_START = 1.5;
+            const T_SWIRL_END = 6.0;
+            const T_ORNAMENT_START = 4.5; // 雪花开始出现的时间
+            const T_ORNAMENT_END = 8.0;
+            const T_TEXT_START = 7.5;
+
+            let W = 0, H = 0, DPR = 1;
+            let centerX = 0, treeBaseY = 0;
+            let elapsedTime = 0;
+            let lastTime = 0;
+
+            let FOV = 0;
+            const CAMERA_Z = 1100;
+
+            // 数据层
+            let treeParticles = [];
+            let spiralLights = [];
+            let snowflakeOrnaments = [];
+            let snowflakes = [];
+            let stars = [];
+            let mountains = [];
+
+            // ==================== 辅助函数 ====================
+            function clamp(val, min, max) { return Math.max(min, Math.min(max, val)); }
+            function easeOutCubic(x) { return 1 - Math.pow(1 - x, 3); }
+            function easeInOutSine(x) { return -(Math.cos(PI * x) - 1) / 2; }
+
+            function rotateY(x, z, angle) {
+                const cos = Math.cos(angle);
+                const sin = Math.sin(angle);
+                return { x: x * cos - z * sin, z: x * sin + z * cos };
+            }
+
+            function project(x, y, z, rotAngle) {
+                const rot = rotateY(x, z, rotAngle);
+                const scale = FOV / (CAMERA_Z + rot.z);
+                return {
+                    x: centerX + rot.x * scale,
+                    y: treeBaseY + y * scale,
+                    scale: scale,
+                    depth: rot.z
+                };
+            }
+
+            // ==================== 数据生成 ====================
+            function buildMountains() {
+                mountains = [];
+                for (let i = 0; i < 2; i++) {
+                    const pts = [];
+                    const segments = 24;
+                    for (let j = 0; j <= segments; j++) {
+                        const px = (j / segments) * W;
+                        const py = treeBaseY - (Math.sin(j * 1.5 + i * 2) * 0.5 + 0.5) * H * 0.12;
+                        pts.push({ x: px, y: py });
+                    }
+                    mountains.push({ pts, color: i === 0 ? '#070b14' : '#0b101c' });
+                }
+            }
+
+            function buildTreeParticles() {
+                treeParticles = [];
+                const count = 4200;
+                for (let i = 0; i < count; i++) {
+                    const t = Math.pow(Math.random(), 1.2); 
+                    const targetY = -t * TREE_HEIGHT;
+                    const baseR = TREE_BASE_RADIUS * (1 - t);
+                    const targetR = baseR * (0.85 + Math.random() * 0.15);
+                    const theta = i * GOLDEN_RATIO_ANGLE + Math.sin(t * 8) * 0.5;
+                    
+                    const startAngle = Math.random() * TAU;
+                    const startRadius = 80 + Math.random() * 350;
+
+                    const r = Math.random();
+                    let color = 'rgba(240, 248, 255, '; // 主调纯白冷光
+                    if (r > 0.85) color = 'rgba(200, 230, 255, '; // 冰蓝
+
+                    treeParticles.push({
+                        targetX: Math.cos(theta) * targetR, 
+                        targetY, 
+                        targetZ: Math.sin(theta) * targetR,
+                        startX: Math.cos(startAngle) * startRadius, 
+                        startY: 0, 
+                        startZ: Math.sin(startAngle) * startRadius,
+                        color, 
+                        size: Math.random() > 0.9 ? 2.5 + Math.random() * 2 : 0.6 + Math.random() * 1.2,
+                        alpha: 0.3 + Math.random() * 0.6,
+                        delay: Math.random() * 2.0,
+                        twinkleSpeed: 1 + Math.random() * 3,
+                        twinklePhase: Math.random() * TAU
+                    });
+                }
+            }
+
+            function buildSpiralLights() {
+                spiralLights = [];
+                const points = 800;
+                for (let i = 0; i < points; i++) {
+                    const t = i / points;
+                    const baseR = TREE_BASE_RADIUS * (1 - t) + 12; 
+                    const theta = t * 6.5 * TAU;
+
+                    spiralLights.push({ t, x: Math.cos(theta) * baseR, y: -t * TREE_HEIGHT, z: Math.sin(theta) * baseR });
+                    spiralLights.push({ t, x: Math.cos(theta + PI) * baseR, y: -t * TREE_HEIGHT, z: Math.sin(theta + PI) * baseR });
+                }
+            }
+
+            // 构建雪花挂件数据
+            function buildSnowflakeOrnaments() {
+                snowflakeOrnaments = [];
+                const count = 26;
+                for (let i = 0; i < count; i++) {
+                    const t = 0.1 + (i / count) * 0.75; 
+                    const y = -t * TREE_HEIGHT;
+                    // 让雪花稍微浮在树体粒子表面外侧
+                    const baseR = TREE_BASE_RADIUS * (1 - t) * 1.06; 
+                    const theta = i * TAU * 1.618;
+
+                    snowflakeOrnaments.push({
+                        x: Math.cos(theta) * baseR,
+                        y: y,
+                        z: Math.sin(theta) * baseR,
+                        t: t,
+                        size: 8 + Math.random() * 10, // 雪花大小随机
+                        rotOffset: Math.random() * TAU, // 初始自转角度
+                        rotSpeed: -0.5 + Math.random() * 1.0, // 自转速度
+                        swingAmp: 0.05 + Math.random() * 0.1 // 摆动幅度
+                    });
+                }
+            }
+
+            function buildSnowflakes() {
+                snowflakes = [];
+                for (let i = 0; i < 160; i++) {
+                    snowflakes.push({
+                        x: Math.random() * W, y: Math.random() * H,
+                        r: 0.5 + Math.random() * 2,
+                        speedY: 0.2 + Math.random() * 0.8,
+                        speedX: -0.2 + Math.random() * 0.4,
+                        alpha: 0.1 + Math.random() * 0.5,
+                        sway: 0.5 + Math.random(), phase: Math.random() * TAU
+                    });
+                }
+                stars = [];
+                for (let i = 0; i < 120; i++) {
+                    stars.push({
+                        x: Math.random() * W, y: Math.random() * H * 0.8,
+                        r: 0.4 + Math.random() * 1.2,
+                        alpha: 0.2 + Math.random() * 0.5, phase: Math.random() * TAU
+                    });
+                }
+            }
+
+            // ==================== 渲染循环 ====================
+            function render(now) {
+                const dt = (now - lastTime) * 0.001;
+                lastTime = now;
+                elapsedTime += Math.min(dt, 0.1);
+                const rotAngle = elapsedTime * ROTATION_SPEED;
+
+                ctx.fillStyle = '#02040a';
+                ctx.fillRect(0, 0, W, H);
+
+                drawAurora();
+                drawStars();
+                drawMountains();
+                drawLake(rotAngle);
+                
+                drawTreeParticles(rotAngle);
+                drawSpiralLights(rotAngle);
+                drawSnowflakeOrnaments(rotAngle);
+                drawTopStar(rotAngle);
+
+                drawSnowflakes();
+                drawTypography();
+
+                requestAnimationFrame(render);
+            }
+
+            // ==================== 分层绘制 ====================
+            function drawAurora() {
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+                const bands = [
+                    { yBase: H * 0.15, color: 'rgba(40, 220, 160, ', speed: 0.0005, amp: 50, thick: 100 },
+                    { yBase: H * 0.25, color: 'rgba(30, 140, 255, ', speed: -0.0003, amp: 65, thick: 120 },
+                    { yBase: H * 0.08, color: 'rgba(200, 60, 255, ', speed: 0.0008, amp: 40, thick: 80 }
+                ];
+                bands.forEach((band, idx) => {
+                    ctx.beginPath();
+                    for (let x = -50; x <= W + 50; x += 20) {
+                        const p = x / W;
+                        const wave1 = Math.sin(p * 3.5 + elapsedTime * band.speed * 80 + idx) * band.amp;
+                        const wave2 = Math.cos(p * 6.0 - elapsedTime * band.speed * 100 + idx * 2) * (band.amp * 0.5);
+                        const y = band.yBase + wave1 + wave2;
+                        if (x === -50) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+                    }
+                    for (let x = W + 50; x >= -50; x -= 20) {
+                        const p = x / W;
+                        const wave1 = Math.sin(p * 3.5 + elapsedTime * band.speed * 80 + idx) * band.amp;
+                        const wave2 = Math.cos(p * 6.0 - elapsedTime * band.speed * 100 + idx * 2) * (band.amp * 0.5);
+                        const y = band.yBase + wave1 + wave2 + band.thick * (0.7 + 0.3 * Math.sin(p * 5 + elapsedTime));
+                        ctx.lineTo(x, y);
+                    }
+                    ctx.closePath();
+                    const grad = ctx.createLinearGradient(0, band.yBase - band.amp, 0, band.yBase + band.thick + band.amp);
+                    grad.addColorStop(0, band.color + '0)');
+                    grad.addColorStop(0.2, band.color + '0.35)');
+                    grad.addColorStop(0.5, band.color + '0.1)');
+                    grad.addColorStop(1, band.color + '0)');
+                    ctx.fillStyle = grad;
+                    ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            function drawStars() {
+                ctx.save();
+                stars.forEach(s => {
+                    const twinkle = 0.3 + 0.7 * Math.sin(elapsedTime * 2 + s.phase);
+                    ctx.globalAlpha = s.alpha * twinkle;
+                    ctx.fillStyle = '#ffffff';
+                    ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, TAU); ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            function drawMountains() {
+                ctx.save();
+                mountains.forEach(m => {
+                    ctx.beginPath();
+                    ctx.moveTo(-10, treeBaseY + 10);
+                    m.pts.forEach(p => ctx.lineTo(p.x, p.y));
+                    ctx.lineTo(W + 10, treeBaseY + 10);
+                    ctx.closePath(); ctx.fillStyle = m.color; ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            function drawLake(rotAngle) {
+                ctx.save();
+                const waterGrad = ctx.createLinearGradient(0, treeBaseY, 0, H);
+                waterGrad.addColorStop(0, 'rgba(6, 12, 24, 0.9)');
+                waterGrad.addColorStop(1, '#02040a');
+                ctx.fillStyle = waterGrad;
+                ctx.fillRect(0, treeBaseY, W, H - treeBaseY);
+
+                ctx.globalCompositeOperation = 'screen';
+                for (let i = 0; i < 8; i++) {
+                    const ry = treeBaseY + 20 + i * 30;
+                    const rw = W * 0.3 + Math.sin(i + elapsedTime * 0.5) * 80;
+                    ctx.beginPath();
+                    ctx.ellipse(centerX, ry, rw, 2 + i, 0, 0, TAU);
+                    ctx.fillStyle = `rgba(70, 150, 220, ${0.02 + 0.01 * Math.sin(elapsedTime + i)})`;
+                    ctx.fill();
+                }
+                ctx.restore();
+            }
+
+            function drawTreeParticles(rotAngle) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'lighter';
+                const projected = treeParticles.map(p => {
+                    const elapsed = elapsedTime - T_SWIRL_START - p.delay;
+                    let progress = clamp(elapsed / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+                    progress = easeOutCubic(progress);
+
+                    const currentX = p.startX + (p.targetX - p.startX) * progress;
+                    const currentZ = p.startZ + (p.targetZ - p.startZ) * progress;
+                    const spiralAngle = progress * PI * 3;
+                    const spiralRadius = (1 - progress) * 40;
+                    
+                    const pr = project(currentX + Math.cos(spiralAngle) * spiralRadius, p.startY + (p.targetY - p.startY) * progress, currentZ + Math.sin(spiralAngle) * spiralRadius, rotAngle);
+                    const twinkle = 0.5 + 0.5 * Math.sin(elapsedTime * p.twinkleSpeed + p.twinklePhase);
+                    
+                    return { ...pr, color: p.color, size: p.size, alpha: p.alpha * twinkle * (0.1 + 0.9 * progress) };
+                }).sort((a, b) => b.depth - a.depth);
+
+                projected.forEach(p => {
+                    const s = p.size * p.scale * 1.2;
+                    if (s < 0.1 || p.alpha < 0.01) return;
+                    ctx.globalAlpha = p.alpha * 0.15;
+                    ctx.fillStyle = p.color + '0.4)';
+                    ctx.beginPath(); ctx.arc(p.x, p.y, s * 4, 0, TAU); ctx.fill();
+                    ctx.globalAlpha = p.alpha;
+                    ctx.fillStyle = p.color + '1)';
+                    ctx.beginPath(); ctx.arc(p.x, p.y, s, 0, TAU); ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            function drawSpiralLights(rotAngle) {
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+                const lightProgress = clamp((elapsedTime - T_SWIRL_START) / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+
+                for (let strand = 0; strand < 2; strand++) {
+                    const points = [];
+                    for (let i = strand; i < spiralLights.length; i += 2) {
+                        const sl = spiralLights[i];
+                        if (sl.t > lightProgress) continue; 
+                        points.push(project(sl.x, sl.y, sl.z, rotAngle + elapsedTime * 0.05));
+                    }
+                    if (points.length < 2) continue;
+
+                    ctx.beginPath();
+                    points.forEach((p, idx) => { idx===0 ? ctx.moveTo(p.x,p.y) : ctx.lineTo(p.x,p.y) });
+                    ctx.strokeStyle = 'rgba(120, 190, 255, 0.15)';
+                    ctx.lineWidth = 8; ctx.stroke();
+
+                    ctx.beginPath();
+                    points.forEach((p, idx) => { idx===0 ? ctx.moveTo(p.x,p.y) : ctx.lineTo(p.x,p.y) });
+                    ctx.strokeStyle = 'rgba(220, 245, 255, 0.9)';
+                    ctx.lineWidth = 1.5; ctx.stroke();
+
+                    points.forEach((p, idx) => {
+                        if (idx % 10 !== 0) return;
+                        const pulse = 0.5 + 0.5 * Math.sin(elapsedTime * 4 + idx);
+                        ctx.globalAlpha = 0.8; ctx.fillStyle = '#ffffff';
+                        ctx.beginPath(); ctx.arc(p.x, p.y, 2 * p.scale, 0, TAU); ctx.fill();
+                    });
+                }
+                ctx.restore();
+            }
+
+            // ==================== 雪花绘制核心逻辑 ====================
+            // 绘制一片精细的六角雪花
+            function drawSingleSnowflake(size) {
+                // 构建单条主枝干
+                function drawBranch(len) {
+                    ctx.beginPath();
+                    ctx.moveTo(0, 0);
+                    ctx.lineTo(0, -len);
+                    ctx.stroke();
+
+                    // 细分支节（根据长度递减）
+                    const nodes = [0.3, 0.55, 0.8]; // 在 30%, 55%, 80% 处生叉
+                    nodes.forEach((ratio, index) => {
+                        const yPos = -len * ratio;
+                        const branchLen = len * (0.4 - index * 0.08); // 越靠外越短
+                        const branchAngle = PI / 3; // 60度夹角
+
+                        // 左侧分叉
+                        ctx.beginPath();
+                        ctx.moveTo(0, yPos);
+                        ctx.lineTo(Math.cos(-PI/2 - branchAngle) * branchLen, yPos + Math.sin(-PI/2 - branchAngle) * branchLen);
+                        ctx.stroke();
+
+                        // 右侧分叉
+                        ctx.beginPath();
+                        ctx.moveTo(0, yPos);
+                        ctx.lineTo(Math.cos(-PI/2 + branchAngle) * branchLen, yPos + Math.sin(-PI/2 + branchAngle) * branchLen);
+                        ctx.stroke();
+
+                        // 分叉末端的小点缀
+                        if (ratio < 0.7) {
+                            ctx.beginPath();
+                            ctx.moveTo(Math.cos(-PI/2 - branchAngle) * branchLen, yPos + Math.sin(-PI/2 - branchAngle) * branchLen);
+                            ctx.lineTo(Math.cos(-PI/2 - branchAngle*0.5) * branchLen*0.4, yPos + Math.sin(-PI/2 - branchAngle*0.5) * branchLen*0.4 - branchLen*0.2);
+                            ctx.stroke();
+                            
+                            ctx.beginPath();
+                            ctx.moveTo(Math.cos(-PI/2 + branchAngle) * branchLen, yPos + Math.sin(-PI/2 + branchAngle) * branchLen);
+                            ctx.lineTo(Math.cos(-PI/2 + branchAngle*0.5) * branchLen*0.4, yPos + Math.sin(-PI/2 + branchAngle*0.5) * branchLen*0.4 - branchLen*0.2);
+                            ctx.stroke();
+                        }
+                    });
+                }
+
+                // 绘制 6 个主方向
+                for (let i = 0; i < 6; i++) {
+                    ctx.save();
+                    ctx.rotate(i * (PI / 3));
+                    drawBranch(size);
+                    ctx.restore();
+                }
+
+                // 中心点缀
+                ctx.beginPath();
+                ctx.arc(0, 0, size * 0.12, 0, TAU);
+                ctx.fillStyle = 'rgba(255, 255, 255, 0.8)';
+                ctx.fill();
+            }
+
+            function drawSnowflakeOrnaments(rotAngle) {
+                const projected = snowflakeOrnaments.map(o => {
+                    const pr = project(o.x, o.y, o.z, rotAngle);
+                    return { ...pr, ornament: o };
+                }).sort((a, b) => b.depth - a.depth);
+
+                const ornamentProgress = clamp((elapsedTime - T_ORNAMENT_START) / (T_ORNAMENT_END - T_ORNAMENT_START), 0, 1);
+
+                projected.forEach(item => {
+                    const o = item.ornament;
+                    const s = item.scale;
+                    
+                    // 根据高度延迟出现的动画
+                    let showProgress = clamp((ornamentProgress - o.t) / 0.3, 0, 1);
+                    showProgress = easeInOutSine(showProgress);
+
+                    if (showProgress <= 0 || s <= 0.05) return;
+
+                    const x = item.x;
+                    const y = item.y;
+                    const size = o.size * s * showProgress;
+                    
+                    // 物理微摆
+                    const swing = Math.sin(elapsedTime * 1.5 + o.rotOffset) * o.swingAmp;
+                    // 自身旋转
+                    const rotation = o.rotOffset + elapsedTime * o.rotSpeed;
+
+                    ctx.save();
+                    ctx.translate(x, y);
+                    // 微摆和自转
+                    ctx.rotate(swing + rotation);
+                    ctx.globalAlpha = showProgress;
+                    
+                    // 极细银白冰晶质感
+                    ctx.strokeStyle = 'rgba(220, 245, 255, 0.85)'; 
+                    ctx.lineWidth = Math.max(0.6, 1.2 * s);
+                    ctx.lineCap = 'round';
+                    ctx.lineJoin = 'round';
+                    // 泛光
+                    ctx.shadowColor = 'rgba(160, 220, 255, 0.6)';
+                    ctx.shadowBlur = 8 * s;
+
+                    // 调用雪花绘制函数
+                    drawSingleSnowflake(size);
+
+                    ctx.restore();
+                });
+            }
+
+            function drawTopStar(rotAngle) {
+                const starProg = clamp((elapsedTime - T_STAR_START) / (T_STAR_END - T_STAR_START), 0, 1);
+                if (starProg <= 0) return;
+                const easedStar = easeOutCubic(starProg);
+
+                const targetY = -TREE_HEIGHT - 30;
+                const currentY = targetY * easedStar;
+                const swayX = Math.sin(starProg * PI * 4) * 30 * (1 - easedStar);
+
+                const pr = project(swayX, currentY, 0, rotAngle);
+                const baseSize = (25 - 10 * easedStar) * pr.scale;
+
+                ctx.save();
+                ctx.translate(pr.x, pr.y);
+                ctx.globalCompositeOperation = 'lighter';
+                
+                // 星芒射线
+                for (let i = 0; i < 8; i++) {
+                    const angle = (i / 8) * TAU + elapsedTime * 0.2;
+                    const rayLen = baseSize * (2.5 + 0.8 * Math.sin(elapsedTime * 3 + i));
+                    const alpha = 0.2 + 0.3 * Math.sin(elapsedTime * 2 + i);
+                    ctx.save(); ctx.rotate(angle);
+                    ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(baseSize * 0.2, -rayLen); ctx.lineTo(-baseSize * 0.2, -rayLen); ctx.closePath();
+                    ctx.fillStyle = `rgba(200, 230, 255, ${alpha})`; ctx.fill();
+                    ctx.restore();
+                }
+
+                // 光晕
+                const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, baseSize * 3);
+                glow.addColorStop(0, 'rgba(255, 255, 255, 1)');
+                glow.addColorStop(0.2, 'rgba(200, 230, 255, 0.8)');
+                glow.addColorStop(0.6, 'rgba(100, 180, 255, 0.15)');
+                glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+                ctx.fillStyle = glow; ctx.beginPath(); ctx.arc(0, 0, baseSize * 3, 0, TAU); ctx.fill();
+
+                // 五角星
+                ctx.beginPath();
+                for (let i = 0; i < 10; i++) {
+                    const r = i % 2 === 0 ? baseSize : baseSize * 0.4;
+                    const a = -PI / 2 + i * PI / 5;
+                    i===0 ? ctx.moveTo(Math.cos(a)*r, Math.sin(a)*r) : ctx.lineTo(Math.cos(a)*r, Math.sin(a)*r);
+                }
+                ctx.closePath(); ctx.fillStyle = '#ffffff'; ctx.fill();
+                ctx.restore();
+            }
+
+            function drawSnowflakes() {
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+                snowflakes.forEach(f => {
+                    f.y += f.speedY; f.x += f.speedX + Math.sin(elapsedTime * 0.8 + f.phase) * f.sway * 0.5;
+                    f.phase += 0.01;
+                    if (f.y > H + 10) { f.y = -20; f.x = Math.random() * W; }
+                    if (f.x < -20) f.x = W + 20;
+                    if (f.x > W + 20) f.x = -20;
+
+                    const twinkle = 0.5 + 0.5 * Math.sin(elapsedTime * 3 + f.phase);
+                    ctx.globalAlpha = f.alpha * twinkle;
+                    ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+                    ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, TAU); ctx.fill();
+                });
+                ctx.restore();
+            }
+
+            function drawTypography() {
+                const textProg = clamp((elapsedTime - T_TEXT_START) / 2.0, 0, 1);
+                if (textProg <= 0) return;
+
+                ctx.save();
+                ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+                const fontSize = Math.max(32, Math.min(72, W * 0.05));
+                const textY = H * 0.88;
+
+                ctx.font = `italic 400 ${fontSize}px "Snell Roundhand", "Brush Script MT", "Segoe Script", cursive, serif`;
+
+                ctx.shadowColor = 'rgba(100, 180, 255, 0.5)';
+                ctx.shadowBlur = 20;
+                ctx.globalAlpha = textProg * 0.2;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillText('Merry Christmas', centerX, textY + 2);
+
+                const textGrad = ctx.createLinearGradient(centerX - W*0.3, textY - 40, centerX + W*0.3, textY + 40);
+                textGrad.addColorStop(0, 'rgba(180, 220, 255, 0.6)');
+                textGrad.addColorStop(0.5, 'rgba(255, 255, 255, 1)');
+                textGrad.addColorStop(1, 'rgba(180, 220, 255, 0.6)');
+
+                ctx.globalAlpha = textProg; ctx.shadowBlur = 8;
+                ctx.fillStyle = textGrad;
+                ctx.fillText('Merry Christmas', centerX, textY);
+                ctx.restore();
+            }
+
+            // ==================== 启动 ====================
+            function resize() {
+                DPR = Math.min(window.devicePixelRatio || 1, 3); 
+                W = window.innerWidth; H = window.innerHeight;
+                canvas.width = W * DPR; canvas.height = H * DPR;
+                canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+                ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+                centerX = W / 2;
+                treeBaseY = H * TREE_BOTTOM_Y;
+                FOV = CAMERA_Z / 1.5;
+
+                buildMountains();
+                buildSnowflakes();
+            }
+
+            let resizeTimer;
+            window.addEventListener('resize', () => {
+                clearTimeout(resizeTimer); resizeTimer = setTimeout(resize, 200);
+            });
+
+            function init() {
+                resize();
+                buildTreeParticles();
+                buildSpiralLights();
+                buildSnowflakeOrnaments(); // 替换为雪花构建
+                lastTime = performance.now();
+                requestAnimationFrame(render);
+            }
+
+            init();
+        })();
+    </script>
+</body>
+</html>
