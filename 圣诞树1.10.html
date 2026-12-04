@@ -1,0 +1,2104 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Merry Christmas · Crystal Snowflakes · Photos & Music</title>
+    <style>
+        html, body {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            overflow: hidden; background: #02040a;
+            font-family: monospace;
+        }
+        canvas { display: block; width: 100vw; height: 100vh; }
+        #scene { position: fixed; inset: 0; z-index: 1; }
+        #openingCanvas { position: fixed; inset: 0; z-index: 5; }
+        .vignette {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; z-index: 10;
+            background: radial-gradient(circle at center, transparent 30%, rgba(0,0,0,0.8) 100%);
+        }
+        .skip-hint {
+            position: fixed; right: 20px; bottom: 16px; z-index: 11;
+            color: rgba(170, 205, 255, 0.55);
+            font: 12px/1 monospace; letter-spacing: 0.14em;
+            pointer-events: none; display: none;
+            animation: hintPulse 2.6s ease-in-out infinite;
+        }
+        @keyframes hintPulse { 0%,100% { opacity: 0.3; } 50% { opacity: 0.75; } }
+
+        /* ===== 设置面板 ===== */
+        .fullscreen-overlay {
+            position: fixed; inset: 0; z-index: 200;
+            display: flex; align-items: center; justify-content: center;
+            background: rgba(2, 4, 12, 0.93);
+            -webkit-backdrop-filter: blur(8px);
+            backdrop-filter: blur(8px);
+            transition: opacity .7s ease;
+            font-family: monospace;
+        }
+        .fullscreen-overlay.hidden { opacity: 0; pointer-events: none; }
+
+        .setup-box {
+            width: min(90vw, 440px);
+            padding: 30px;
+            border: 1px solid rgba(140, 190, 255, 0.25);
+            border-radius: 10px;
+            background: rgba(10, 16, 30, 0.72);
+            box-shadow: 0 0 60px rgba(60, 120, 255, 0.12);
+            color: #bcd7ff;
+            box-sizing: border-box;
+        }
+        .setup-box h2 {
+            margin: 0 0 24px; text-align: center; font-weight: 400;
+            font-size: 16px; letter-spacing: .32em; color: #dce9ff;
+            text-transform: uppercase;
+        }
+        .field { margin-bottom: 18px; }
+        .field label {
+            display: block; margin-bottom: 8px;
+            font-size: 11px; letter-spacing: .18em; color: #6f8cba;
+            text-transform: uppercase;
+        }
+        .field input[type=text] {
+            width: 100%; box-sizing: border-box;
+            padding: 11px 12px; border-radius: 6px;
+            background: rgba(255,255,255,0.04);
+            border: 1px solid rgba(140,190,255,0.2);
+            color: #e6f0ff; font-family: monospace; font-size: 14px;
+            outline: none; transition: border-color .25s;
+        }
+        .field input[type=text]:focus { border-color: rgba(140,190,255,0.7); }
+
+        .file-btn {
+            width: 100%; padding: 11px; margin-top: 6px;
+            border-radius: 6px; cursor: pointer;
+            background: rgba(140,190,255,0.06);
+            border: 1px solid rgba(140,190,255,0.28);
+            color: #a8c8f0; font-family: monospace; font-size: 12px;
+            letter-spacing: .12em; transition: all .25s;
+            text-overflow: ellipsis; overflow: hidden; white-space: nowrap;
+        }
+        .file-btn:hover { background: rgba(140,190,255,0.14); color: #e2f0ff; }
+        .file-btn.selected {
+            background: rgba(140,220,255,0.85); color: #04101f; border-color: transparent;
+        }
+        .start-btn {
+            width: 100%; margin-top: 26px; padding: 14px;
+            border-radius: 6px; border: none; cursor: pointer;
+            background: linear-gradient(135deg, #9fd2ff, #d8ecff);
+            color: #04101f; font-family: monospace; font-weight: bold;
+            font-size: 13px; letter-spacing: .35em; text-transform: uppercase;
+            transition: transform .18s, box-shadow .3s;
+            box-shadow: 0 0 30px rgba(140,200,255,0.3);
+        }
+        .start-btn:hover { box-shadow: 0 0 50px rgba(140,200,255,0.55); }
+        .start-btn:active { transform: scale(0.97); }
+
+        /* ===== 媒体控制条 ===== */
+        #mediaBar {
+            position: fixed; right: 18px; top: 18px; z-index: 120;
+            display: flex; gap: 8px;
+            opacity: 0; transition: opacity .8s; pointer-events: none;
+        }
+        #mediaBar.show { opacity: 1; pointer-events: auto; }
+        #mediaBar button {
+            width: 38px; height: 38px; border-radius: 50%;
+            background: rgba(10,20,36,0.6); cursor: pointer;
+            border: 1px solid rgba(140,190,255,0.3);
+            color: #9fc8ff; font-size: 15px; line-height: 1;
+            transition: all .25s;
+        }
+        #mediaBar button:hover { background: rgba(140,190,255,0.18); }
+        #mediaBar button.off { color: #4a5d78; border-color: rgba(90,120,160,0.3); }
+
+        /* ===== 节拍联动开关面板 ===== */
+        #effectPanel {
+            position: fixed; right: 18px; top: 70px; z-index: 120;
+            display: none; flex-direction: column; gap: 6px;
+            opacity: 0; pointer-events: none; transition: opacity .3s;
+            font: 11px monospace; color: #9fc8ff;
+            background: rgba(10, 20, 36, 0.55);
+            padding: 10px 12px;
+            border-radius: 8px;
+            border: 1px solid rgba(140, 190, 255, 0.2);
+            -webkit-backdrop-filter: blur(4px);
+            backdrop-filter: blur(4px);
+        }
+        #effectPanel label {
+            display: flex; align-items: center; gap: 6px; cursor: pointer;
+        }
+        #effectPanel input[type=checkbox] {
+            accent-color: #9fc8ff;
+        }
+
+        /* ===== 照片 Lightbox ===== */
+        #photoLightbox {
+            position: fixed;
+            inset: 0;
+            z-index: 400;
+            display: none;
+            align-items: center;
+            justify-content: center;
+            background: rgba(0, 0, 0, 0.9);
+            opacity: 0;
+            transition: opacity 0.3s ease;
+            cursor: zoom-out;
+            -webkit-tap-highlight-color: transparent;
+        }
+        #photoLightbox.active {
+            opacity: 1;
+        }
+        #photoLightbox img {
+            max-width: 70vw;
+            max-height: 70vh;
+            width: auto;
+            height: auto;
+            border-radius: 4px;
+            box-shadow: 0 0 80px rgba(120, 180, 255, 0.35),
+                        0 0 24px rgba(0, 0, 0, 0.8);
+            cursor: default;
+            transform: scale(0.9);
+            transition: transform 0.3s ease;
+            background: #0a1224;
+        }
+        #photoLightbox.active img {
+            transform: scale(1);
+        }
+        #lightboxClose {
+            position: absolute;
+            top: 20px;
+            right: 20px;
+            width: 46px;
+            height: 46px;
+            border-radius: 50%;
+            background: rgba(20, 30, 50, 0.75);
+            border: 1px solid rgba(140, 190, 255, 0.45);
+            color: #cfe4ff;
+            font-size: 26px;
+            line-height: 1;
+            cursor: pointer;
+            transition: background 0.2s, color 0.2s, transform 0.15s;
+            z-index: 401;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            padding: 0;
+            font-family: monospace;
+        }
+        #lightboxClose:hover {
+            background: rgba(140, 190, 255, 0.25);
+            color: #fff;
+            transform: scale(1.06);
+        }
+        #lightboxClose:active {
+            transform: scale(0.95);
+        }
+    </style>
+</head>
+<body>
+    <canvas id="scene"></canvas>
+    <canvas id="openingCanvas"></canvas>
+    <div class="vignette"></div>
+    <div class="skip-hint" id="skipHint">点击任意处 · 跳过开场</div>
+
+    <!-- 媒体控制条（音乐开关） -->
+    <div id="mediaBar">
+        <button id="toggleAudio" title="音乐开关">♪</button>
+    </div>
+
+    <!-- 节拍联动开关面板 -->
+    <div id="effectPanel">
+        <label><input type="checkbox" data-fx="treeBrightness" checked> 树亮度 · 节拍</label>
+        <label><input type="checkbox" data-fx="topStarPulse" checked> 顶星脉冲 · 节拍</label>
+        <label><input type="checkbox" data-fx="snowSpeed" checked> 雪花速度 · 节拍</label>
+        <label><input type="checkbox" data-fx="treeRotation" checked> 树旋转 · 节拍</label>
+        <label><input type="checkbox" data-fx="photoPulse" checked> 照片脉冲 · 节拍</label>
+        <label><input type="checkbox" data-fx="auroraGlow" checked> 极光增亮 · 节拍</label>
+    </div>
+
+    <!-- ===== 设置面板 ===== -->
+    <div id="setupOverlay" class="fullscreen-overlay">
+        <div class="setup-box">
+            <h2>圣诞设置</h2>
+
+            <div class="field">
+                <label>祝福语 Greeting</label>
+                <input type="text" id="greetingInput" value="Merry Christmas" maxlength="24">
+            </div>
+
+            <div class="field">
+                <label>背景音乐 Music</label>
+                <button class="file-btn" id="musicBtn">选择音频文件</button>
+                <input type="file" id="musicInput" accept="audio/*" style="display:none;">
+            </div>
+
+            <div class="field">
+                <label>照片 Photos（可多选）</label>
+                <button class="file-btn" id="photoBtn">选择图片文件</button>
+                <input type="file" id="photoInput" accept="image/*" multiple style="display:none;">
+            </div>
+
+            <button class="start-btn" id="startBtn">开始</button>
+        </div>
+    </div>
+
+    <!-- 照片全屏查看 Lightbox -->
+    <div id="photoLightbox" role="dialog" aria-modal="true" aria-label="照片查看">
+        <button id="lightboxClose" aria-label="关闭" title="关闭 (ESC)">×</button>
+        <img id="lightboxImage" alt="照片">
+    </div>
+
+    <!-- ================================================================
+         REAL_AURORA —— 真实世界感极光渲染器（物理配色 + FBM 幕帘 ray 束）
+         ================================================================ -->
+    <script>
+    window.REAL_AURORA = (function () {
+        'use strict';
+        const TAU = Math.PI * 2;
+        const S = 0.5;
+
+        let skyCanvas = null;
+        let skyCtx = null;
+        let sw = 0, sh = 0;
+        let lastDrawT = -1;
+
+        function ensure(w, hSky) {
+            const W2 = Math.max(2, Math.round(w * S));
+            const H2 = Math.max(2, Math.round(hSky * S));
+            if (!skyCanvas) {
+                skyCanvas = document.createElement('canvas');
+                skyCtx = skyCanvas.getContext('2d');
+            }
+            if (sw !== W2 || sh !== H2) {
+                sw = W2; sh = H2;
+                skyCanvas.width = sw; skyCanvas.height = sh;
+                lastDrawT = -1;
+            }
+        }
+
+        function drawGlowSpot(x, y, rx, ry, rot, r, g, b, a) {
+            skyCtx.save();
+            skyCtx.translate(x * sw, y * sh);
+            skyCtx.rotate(rot);
+            skyCtx.scale(rx * sw, ry * sh);
+            const grad = skyCtx.createRadialGradient(0, 0, 0, 0, 0, 1);
+            grad.addColorStop(0, `rgba(${r}, ${g}, ${b}, ${a})`);
+            grad.addColorStop(0.4, `rgba(${r}, ${g}, ${b}, ${a * 0.4})`);
+            grad.addColorStop(0.8, `rgba(${r}, ${g}, ${b}, ${a * 0.1})`);
+            grad.addColorStop(1, `rgba(${r}, ${g}, ${b}, 0)`);
+            skyCtx.fillStyle = grad;
+            skyCtx.beginPath(); skyCtx.arc(0, 0, 1, 0, TAU); skyCtx.fill();
+            skyCtx.restore();
+        }
+
+        function centerAvoid(x, y) {
+            const dx = (x - 0.5) * 2.6;
+            const dy = Math.max(0, y - 0.15) * 2.0;
+            const dist = Math.sqrt(dx * dx + dy * dy);
+            return Math.max(0.05, Math.min(1, dist * 1.6));
+        }
+
+        function drawSkyTexture(t) {
+            skyCtx.clearRect(0, 0, sw, sh);
+            skyCtx.globalCompositeOperation = 'lighter';
+
+            // 顶部紫红流云
+            const t1 = t * 0.4;
+            for (let x = -0.2; x <= 1.2; x += 0.02) {
+                const wave1 = Math.sin(x * 4.5 + t1) * 0.06;
+                const wave2 = Math.sin(x * 11 - t1 * 1.5) * 0.025;
+                const y = 0.08 + wave1 + wave2;
+                const weight = centerAvoid(x, y);
+                if (weight <= 0.08) continue;
+                const rot = Math.cos(x * 4.5 + t1) * 0.4;
+                const hueShift = Math.sin(x * 2 + t * 0.3) * 0.5 + 0.5;
+                const r = 180 + 40 * hueShift;
+                const g = 30 + 20 * hueShift;
+                const b = 200 + 30 * hueShift;
+                drawGlowSpot(x, y, 0.22, 0.06, rot, r, g, b, 0.1 * weight);
+                if (hueShift > 0.7) {
+                    drawGlowSpot(x + 0.03, y - 0.02, 0.12, 0.04, rot, 255, 80, 220, 0.06 * weight);
+                }
+            }
+
+            // 中部绿色主光带
+            const t2 = t * 0.6;
+            for (let x = -0.2; x <= 1.2; x += 0.015) {
+                const wave1 = Math.sin(x * 3.5 - t2) * 0.07;
+                const wave2 = Math.cos(x * 9 + t2 * 1.2) * 0.03;
+                const y = 0.25 + wave1 + wave2;
+                const weight = centerAvoid(x, y);
+                if (weight <= 0.1) continue;
+                const rot = Math.sin(x * 3.5 - t2) * 0.35;
+                const breath = 0.6 + 0.4 * Math.sin(t * 1.2 + x * 4);
+                const r = 30 + 30 * breath;
+                const g = 220 + 35 * breath;
+                const b = 150 + 20 * breath;
+                drawGlowSpot(x, y, 0.2, 0.055, rot, r, g, b, (0.08 + 0.05 * breath) * weight);
+                const yBlue = y + 0.09 + Math.sin(x * 5 + t2 * 0.8) * 0.02;
+                if (centerAvoid(x, yBlue) > 0.2) {
+                    drawGlowSpot(x, yBlue, 0.15, 0.04, rot * 0.5, 80, 110, 255, 0.05 * weight);
+                }
+            }
+
+            // 垂直垂帘
+            for (let i = 0; i < 18; i++) {
+                const seedX = Math.sin(i * 12.9898 + t * 0.1) * 0.5 + 0.5;
+                const seedY = Math.sin(i * 78.233 - t * 0.15) * 0.3 + 0.25;
+                const x = seedX, y = seedY;
+                const weight = centerAvoid(x, y);
+                if (weight <= 0.15) continue;
+                const len = 0.12 + Math.abs(Math.sin(i * 4 + t * 0.8)) * 0.15;
+                const rot = (Math.sin(x * 10 + t * 0.5) * 0.1) - Math.PI / 2;
+                const flicker = 0.4 + 0.6 * Math.sin(t * 1.8 + i);
+                drawGlowSpot(x, y + len * 0.5, 0.015, len, rot, 120, 255, 200, 0.06 * weight * flicker);
+            }
+
+            // 上部星云光点
+            for (let i = 0; i < 25; i++) {
+                const seedX = Math.sin(i * 43.12 + t * 0.08) * 0.5 + 0.5;
+                const seedY = Math.sin(i * 91.23 + t * 0.12) * 0.2 + 0.08;
+                const x = seedX, y = seedY;
+                const weight = centerAvoid(x, y);
+                if (weight < 0.25) continue;
+                const size = 0.008 + Math.abs(Math.sin(i * 5 + t * 0.4)) * 0.015;
+                const hue = Math.sin(i * 2 + t * 0.5) * 0.5 + 0.5;
+                drawGlowSpot(x, y, size, size * 0.6, 0, 180 + 50 * hue, 100 + 50 * hue, 240, 0.12 * weight);
+            }
+        }
+
+        function render(t, w, hSky) {
+            ensure(w, hSky);
+            if (t - lastDrawT > 0.03) {
+                drawSkyTexture(t);
+                lastDrawT = t;
+            }
+            return skyCanvas;
+        }
+
+        function renderSky(ctx, t, w, hSky) {
+            render(t, w, hSky);
+            const dx = Math.sin(t * 0.02) * w * 0.01;
+            const dy = Math.cos(t * 0.015) * hSky * 0.005;
+            const alpha = 0.9 + 0.1 * Math.sin(t * 0.4);
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            ctx.globalAlpha = alpha;
+            ctx.drawImage(skyCanvas, dx, dy, w, hSky);
+            ctx.restore();
+        }
+
+        function drawReflection(ctx, t, w, h, horizon, rippleFn) {
+            if (!skyCanvas) return;
+            const depth = h - horizon;
+            if (depth <= 4) return;
+            const band = 3;
+            const s = S;
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            for (let d = 0; d < depth; d += band) {
+                const dy = horizon + d;
+                const srcY = horizon - d * 0.82;
+                if (srcY < 0) break;
+                const sy = Math.max(0, srcY * s - band * s);
+                if (sy >= skyCanvas.height) break;
+                const fade = Math.exp(-d * 0.0045) * (1 - (d / depth) * 0.35);
+                let dx = Math.sin(d * 0.045 + t * 1.25) * 2.2 + Math.sin(d * 0.11 - t * 0.8) * 1.1;
+                if (rippleFn) dx += rippleFn(w * 0.5, dy, t);
+                ctx.globalAlpha = Math.max(0, Math.min(1, 0.35 * fade));
+                ctx.drawImage(skyCanvas, 0, sy, skyCanvas.width,
+                    Math.min(band * s, skyCanvas.height - sy), dx, dy, w, band);
+            }
+            ctx.restore();
+        }
+
+        return { renderSky, drawReflection, render };
+    })();
+
+    /* 星星在水中的倒影 */
+    window.drawStarReflection = function (ctx, starList, t, horizon, rippleFn) {
+        ctx.save();
+        ctx.globalCompositeOperation = 'screen';
+        for (let i = 0; i < starList.length; i++) {
+            const s = starList[i];
+            if (s.y > horizon - 4) continue;
+            const d = (horizon - s.y) * 0.9;
+            const dy = horizon + d;
+            let dx = Math.sin(d * 0.05 + t * 1.3 + s.phase) * 2;
+            if (rippleFn) dx += rippleFn(s.x, dy, t) * 0.8;
+            const fade = Math.exp(-d * 0.004);
+            const tw = 0.4 + 0.6 * Math.sin(t * 2 + s.phase);
+            const a = s.alpha * tw * 0.5 * fade;
+            if (a <= 0.01) continue;
+            ctx.globalAlpha = Math.min(1, a);
+            ctx.fillStyle = '#cfe4ff';
+            ctx.beginPath(); ctx.arc(s.x + dx, dy, s.r * 0.9, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+    };
+
+    /* 涟漪场 */
+    window.Ripples = {
+        list: [],
+        add: function (x, y, amp, t) { this.list.push({ x, y, amp, t0: t }); if (this.list.length > 24) this.list.shift(); },
+        disp: function (x, y, t) {
+            let d = 0;
+            for (let i = 0; i < this.list.length; i++) {
+                const r = this.list[i], age = t - r.t0;
+                if (age < 0) continue;
+                const dy = (y - r.y) * 2.6;
+                const dist = Math.sqrt((x - r.x) * (x - r.x) + dy * dy);
+                const dd = dist - 150 * age;
+                d += r.amp * Math.sin(dd * 0.09) * Math.exp(-(dd * dd) / 2600) * Math.exp(-age * 0.55);
+            }
+            return d;
+        },
+        draw: function (ctx, t) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            for (let i = 0; i < this.list.length; i++) {
+                const r = this.list[i], age = t - r.t0, life = 2.6;
+                if (age < 0 || age > life) continue;
+                for (let k = 0; k < 3; k++) {
+                    const rr = 150 * (age - k * 0.18);
+                    if (rr <= 0) continue;
+                    const a = (1 - age / life) * (0.5 - k * 0.14);
+                    if (a <= 0) continue;
+                    ctx.globalAlpha = a * 0.8;
+                    ctx.strokeStyle = 'rgba(190,225,255,1)';
+                    ctx.lineWidth = 1.6 - k * 0.4;
+                    ctx.beginPath(); ctx.ellipse(r.x, r.y, rr, rr * 0.22, 0, 0, Math.PI * 2); ctx.stroke();
+                }
+            }
+            ctx.restore();
+        }
+    };
+    </script>
+
+    <!-- ================================================================
+         音频模块（仅音乐，无手势）
+         ================================================================ -->
+    <script>
+    window.MEDIA = {
+        audioCtx: null,
+        audioSource: null,
+        analyser: null,
+        freqData: null,
+        audioGain: null,
+        hasAudio: false,
+        audioOn: true,
+        audioLevel: 0,
+        effectsOn: {
+            treeBrightness: true,
+            topStarPulse: true,
+            snowSpeed: true,
+            treeRotation: true,
+            photoPulse: true,
+            auroraGlow: true
+        }
+    };
+
+    window.loadMusicFile = async function (file) {
+        try {
+            if (!MEDIA.audioCtx) {
+                MEDIA.audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+            }
+            const ac = MEDIA.audioCtx;
+            if (ac.state === 'suspended') { try { await ac.resume(); } catch (e) {} }
+
+            const arr = await file.arrayBuffer();
+            const buffer = await ac.decodeAudioData(arr);
+
+            // ★ 清理上一次的音源，避免叠加播放
+            if (MEDIA.audioSource) {
+                try { MEDIA.audioSource.stop(); } catch (e) {}
+                MEDIA.audioSource = null;
+            }
+            if (MEDIA.audioGain) {
+                try { MEDIA.audioGain.disconnect(); } catch (e) {}
+                MEDIA.audioGain = null;
+            }
+
+            const src = ac.createBufferSource();
+            src.buffer = buffer;
+            src.loop = true;
+
+            const gain = ac.createGain();
+            gain.gain.value = 0.55;
+
+            const analyser = ac.createAnalyser();
+            analyser.fftSize = 512;
+            analyser.smoothingTimeConstant = 0.82;
+
+            src.connect(analyser);
+            analyser.connect(gain);
+            gain.connect(ac.destination);
+            src.start(0);
+
+            MEDIA.audioSource = src;
+            MEDIA.analyser = analyser;
+            MEDIA.audioGain = gain;
+            MEDIA.freqData = new Uint8Array(analyser.frequencyBinCount);
+            MEDIA.hasAudio = true;
+            MEDIA.audioOn = true;
+
+            if (window.refreshAudioUI) window.refreshAudioUI();
+            return true;
+        } catch (err) {
+            console.warn('音频解码失败：', err);
+            MEDIA.audioSource = null;
+            MEDIA.analyser = null;
+            MEDIA.audioGain = null;
+            MEDIA.freqData = null;
+            MEDIA.hasAudio = false;
+            MEDIA.audioOn = false;
+            if (window.refreshAudioUI) window.refreshAudioUI();
+            return false;
+        }
+    };
+
+    window.updateMediaState = function (dt) {
+        if (MEDIA.analyser && MEDIA.audioOn) {
+            MEDIA.analyser.getByteFrequencyData(MEDIA.freqData);
+            let sum = 0;
+            const len = MEDIA.freqData.length;
+            for (let i = 0; i < len; i++) sum += MEDIA.freqData[i];
+            const avg = sum / len / 255;
+            const target = Math.min(1, Math.pow(avg, 0.75) * 2.1);
+            MEDIA.audioLevel += (target - MEDIA.audioLevel) * Math.min(1, dt * 12);
+        } else {
+            MEDIA.audioLevel += (0 - MEDIA.audioLevel) * Math.min(1, dt * 6);
+        }
+    };
+    </script>
+
+    <!-- ================================================================
+         主场景（2D Canvas 圣诞树 + 照片粒子 + 音乐可视化）
+         ================================================================ -->
+    <script>
+    (function () {
+        'use strict';
+
+        const canvas = document.getElementById('scene');
+        const ctx = canvas.getContext('2d', { alpha: false });
+
+        // ★ Lightbox 元素（DOM 已就绪）
+        const photoLightbox = document.getElementById('photoLightbox');
+        const lightboxImg = document.getElementById('lightboxImage');
+        const lightboxCloseBtn = document.getElementById('lightboxClose');
+
+        const PI = Math.PI;
+        const TAU = PI * 2;
+        const GOLDEN_RATIO_ANGLE = PI * (3 - Math.sqrt(5));
+
+        const TREE_HEIGHT = 500;
+        const TREE_BASE_RADIUS = 210;
+        const TREE_BOTTOM_Y = 0.65;
+
+        const T_STAR_START = 1.0;
+        const T_STAR_END = 4.0;
+        const T_SWIRL_START = 1.5;
+        const T_SWIRL_END = 6.0;
+        const T_ORNAMENT_START = 4.5;
+        const T_ORNAMENT_END = 8.0;
+        const T_TEXT_START = 7.5;
+        // 圣诞树主体与装饰全部完成后，再延迟 1 秒启动持续烟花
+        const T_FIREWORK_START = T_ORNAMENT_END + 1.0;
+
+        let W = 0, H = 0, DPR = 1;
+        let centerX = 0, treeBaseY = 0;
+        let elapsedTime = 0;
+        let lastTime = 0;
+        let rotPhase = 0;
+        let FOV = 0;
+        const CAMERA_Z = 1100;
+
+        // 数据层
+        let treeParticles = [];
+        let spiralLights = [];
+        let snowflakeOrnaments = [];
+        let snowflakes = [];
+        let stars = [];
+        let codeLines = [];
+        let shootingStars = [];
+        let photoParticles = [];
+        // 持续烟花粒子池：限制活动数量，避免长时间运行无限增长
+        let fireworkBursts = [];
+        let nextFireworkAt = 0;
+
+        // ★ Lightbox 状态
+        let isLightboxOpen = false;
+        let lightboxHideTimer = null;
+
+        let clickListenerBound = false;
+
+        const clamp = (v, min, max) => Math.max(min, Math.min(max, v));
+        const easeOutCubic = (x) => 1 - Math.pow(1 - x, 3);
+        const easeInOutSine = (x) => -(Math.cos(PI * x) - 1) / 2;
+
+        function project(x, y, z, cosA, sinA) {
+            const rx = x * cosA - z * sinA;
+            const rz = x * sinA + z * cosA;
+            const scale = FOV / (CAMERA_Z + rz);
+            return {
+                x: centerX + rx * scale,
+                y: treeBaseY + y * scale,
+                scale: scale,
+                depth: rz
+            };
+        }
+
+        // ==================== 数据生成 ====================
+        function buildTreeParticles() {
+            treeParticles = [];
+            const count = 1800;
+            for (let i = 0; i < count; i++) {
+                const t = Math.pow(Math.random(), 1.2);
+                const targetY = -t * TREE_HEIGHT;
+                const baseR = TREE_BASE_RADIUS * (1 - t);
+                const targetR = baseR * (0.8 + Math.random() * 0.2);
+                const theta = i * GOLDEN_RATIO_ANGLE + Math.sin(t * 8) * 0.5;
+                const startAngle = Math.random() * TAU;
+                const startRadius = 80 + Math.random() * 350;
+                const r = Math.random();
+                let color = 'rgba(240, 248, 255, ';
+                if (r > 0.85) color = 'rgba(200, 230, 255, ';
+                if (r > 0.95) color = 'rgba(255, 255, 220, ';
+
+                treeParticles.push({
+                    targetX: Math.cos(theta) * targetR,
+                    targetY,
+                    targetZ: Math.sin(theta) * targetR,
+                    startX: Math.cos(startAngle) * startRadius,
+                    startY: 0,
+                    startZ: Math.sin(startAngle) * startRadius,
+                    color,
+                    size: Math.random() > 0.9 ? 2.5 + Math.random() * 2 : 0.6 + Math.random() * 1.2,
+                    alpha: 0.3 + Math.random() * 0.6,
+                    delay: Math.random() * 2.0,
+                    twinkleSpeed: 1 + Math.random() * 3,
+                    twinklePhase: Math.random() * TAU
+                });
+            }
+        }
+
+        function buildSpiralLights() {
+            spiralLights = [];
+            const points = 1600;
+            for (let i = 0; i < points; i++) {
+                const t = i / points;
+                const baseR = TREE_BASE_RADIUS * (1 - t) + 6;
+                const theta = t * 7.5 * TAU;
+                spiralLights.push({ t, x: Math.cos(theta) * baseR, y: -t * TREE_HEIGHT, z: Math.sin(theta) * baseR });
+            }
+        }
+
+        function buildSnowflakeOrnaments() {
+            snowflakeOrnaments = [];
+            const count = 16;
+            for (let i = 0; i < count; i++) {
+                const t = 0.1 + (i / count) * 0.75;
+                const y = -t * TREE_HEIGHT;
+                const baseR = TREE_BASE_RADIUS * (1 - t) * 1.05;
+                const theta = i * TAU * 1.618;
+                snowflakeOrnaments.push({
+                    x: Math.cos(theta) * baseR,
+                    y: y,
+                    z: Math.sin(theta) * baseR,
+                    t: t,
+                    size: 10 + Math.random() * 12,
+                    rotOffset: Math.random() * TAU,
+                    rotSpeed: -0.5 + Math.random() * 1.0,
+                    swingAmp: 0.05 + Math.random() * 0.1
+                });
+            }
+        }
+
+        function buildSnowflakes() {
+            snowflakes = [];
+            for (let i = 0; i < 240; i++) {
+                snowflakes.push({
+                    x: Math.random() * W, y: Math.random() * H,
+                    r: 0.5 + Math.random() * 2,
+                    speedY: 0.2 + Math.random() * 0.8,
+                    speedX: -0.2 + Math.random() * 0.4,
+                    alpha: 0.1 + Math.random() * 0.5,
+                    sway: 0.5 + Math.random(), phase: Math.random() * TAU
+                });
+            }
+            stars = [];
+            for (let i = 0; i < 150; i++) {
+                stars.push({
+                    x: Math.random() * W, y: Math.random() * H * 0.8,
+                    r: 0.4 + Math.random() * 1.2,
+                    alpha: 0.2 + Math.random() * 0.5, phase: Math.random() * TAU
+                });
+            }
+        }
+
+        function buildShootingStars() {
+            shootingStars = [];
+            for (let i = 0; i < 3; i++) {
+                shootingStars.push({
+                    x: Math.random() * W,
+                    y: Math.random() * H * 0.5,
+                    len: 80 + Math.random() * 120,
+                    speed: 4 + Math.random() * 6,
+                    angle: PI / 4 + (Math.random() - 0.5) * 0.4,
+                    alpha: 0.4 + Math.random() * 0.6,
+                    delay: Math.random() * 10
+                });
+            }
+        }
+
+        function buildCodeOverlay() {
+            codeLines = [
+                "# Gather a small light from the dark.",
+                "def ember(speed, angle, age):",
+                "    reach = 1 - exp(-1.6 * age)",
+                "    x = speed * cos(angle) * reach",
+                "    y = speed * sin(angle) * reach",
+                "    return x, y + 0.14 * age ** 2",
+                "",
+                "def bloom(distance, radius):",
+                "    falloff = distance / radius",
+                "    return exp(-falloff ** 2)",
+                "",
+                "def starlight(angle, time):",
+                "    pulse = 0.86 + 0.14 * cos(time)",
+                "    rays = abs(cos(4 * angle))",
+                "    return pulse * rays ** 12",
+                "",
+                "def garland(height, time):",
+                "    turn = 10 * pi * height",
+                "    phase = turn + time * 0.25",
+                "    radius = 1 - height",
+                "    return radius * cos(phase), height",
+                "",
+                "def snowflake(index, time, height):",
+                "    drift = sin(index + time * 0.18)",
+                "    fall = (index + time * 0.03) % 1",
+                "    return drift, height * fall"
+            ];
+        }
+
+        // ★ 照片粒子生成：延迟到树成型后出现
+        function addPhotoParticles(photos) {
+            photos.forEach((p, idx) => {
+                const angle = idx * TAU * 0.618;
+                const radius = TREE_BASE_RADIUS * (0.5 + Math.random() * 0.6);
+                const height = -TREE_HEIGHT * (0.15 + Math.random() * 0.7);
+                const img = new Image();
+                img.src = p.src;
+                img.onload = () => {
+                    photoParticles.push({
+                        img: img,
+                        x: Math.cos(angle) * radius,
+                        y: height,
+                        z: Math.sin(angle) * radius,
+                        size: 32 + Math.random() * 24,
+                        rot: Math.random() * TAU,
+                        rotSpeed: (Math.random() - 0.5) * 0.6,
+                        bobPhase: Math.random() * TAU,
+                        appearAt: T_SWIRL_END + 1.5,
+                        fadeInDuration: 1.2
+                    });
+                };
+            });
+        }
+
+        // ==================== Lightbox ====================
+        function openLightbox(photo) {
+            if (!photoLightbox || !lightboxImg || isLightboxOpen) return;
+            isLightboxOpen = true;
+
+            lightboxImg.src = photo.img.src;
+
+            clearTimeout(lightboxHideTimer);
+            photoLightbox.style.display = 'flex';
+            // 强制重排，确保 display 切换完成后再加 active 触发 transition
+            void photoLightbox.offsetWidth;
+            photoLightbox.classList.add('active');
+
+            window.addEventListener('keydown', lightboxEscHandler);
+        }
+
+        function closeLightbox() {
+            if (!isLightboxOpen) return;
+            isLightboxOpen = false;
+
+            photoLightbox.classList.remove('active');
+            window.removeEventListener('keydown', lightboxEscHandler);
+
+            clearTimeout(lightboxHideTimer);
+            lightboxHideTimer = setTimeout(function () {
+                photoLightbox.style.display = 'none';
+                lightboxImg.removeAttribute('src');
+            }, 320);
+        }
+
+        function lightboxEscHandler(e) {
+            if (e.key === 'Escape' || e.key === 'Esc') {
+                e.preventDefault();
+                e.stopPropagation();
+                closeLightbox();
+            }
+        }
+
+        // Lightbox DOM 事件绑定只执行一次
+        if (photoLightbox) {
+            photoLightbox.addEventListener('click', function (e) {
+                if (e.target === photoLightbox) closeLightbox();
+            });
+        }
+        if (lightboxCloseBtn) {
+            lightboxCloseBtn.addEventListener('click', function (e) {
+                e.preventDefault();
+                e.stopPropagation();
+                closeLightbox();
+            });
+        }
+
+        // ==================== 照片点击检测 ====================
+        function bindPhotoClick() {
+            if (clickListenerBound) return;
+            clickListenerBound = true;
+
+            canvas.addEventListener('click', function (e) {
+                if (isLightboxOpen) return;
+                if (photoParticles.length === 0) return;
+
+                const rect = canvas.getBoundingClientRect();
+                const clickX = e.clientX - rect.left;
+                const clickY = e.clientY - rect.top;
+
+                const MEDIA = window.MEDIA || { audioLevel: 0, effectsOn: {} };
+                const fx = MEDIA.effectsOn || {};
+                const audioBoost = fx.photoPulse !== false ? (1 + MEDIA.audioLevel * 0.8) : 1;
+                const cosA = Math.cos(rotPhase);
+                const sinA = Math.sin(rotPhase);
+
+                // 收集当前可见照片的屏幕投影
+                const candidates = [];
+                for (let i = 0; i < photoParticles.length; i++) {
+                    const p = photoParticles[i];
+                    if (elapsedTime < p.appearAt) continue;
+
+                    const bobY = Math.sin(elapsedTime * 1.2 + p.bobPhase) * 8;
+                    const rx = p.x * cosA - p.z * sinA;
+                    const rz = p.x * sinA + p.z * cosA;
+                    const scale = FOV / (CAMERA_Z + rz);
+                    if (scale <= 0) continue;
+
+                    const screenX = centerX + rx * scale;
+                    const screenY = treeBaseY + (p.y + bobY) * scale;
+                    const size = p.size * scale * audioBoost;
+                    if (size < 4) continue;
+
+                    candidates.push({
+                        p, screenX, screenY, size,
+                        depth: rz,
+                        rot: p.rot + elapsedTime * p.rotSpeed
+                    });
+                }
+
+                // 按 depth 升序：最近/视觉最上层优先命中
+                candidates.sort((a, b) => a.depth - b.depth);
+
+                for (let i = 0; i < candidates.length; i++) {
+                    const c = candidates[i];
+                    const half = c.size / 2;
+                    const dx = clickX - c.screenX;
+                    const dy = clickY - c.screenY;
+                    const cosR = Math.cos(-c.rot);
+                    const sinR = Math.sin(-c.rot);
+                    const localX = dx * cosR - dy * sinR;
+                    const localY = dx * sinR + dy * cosR;
+                    if (Math.abs(localX) <= half && Math.abs(localY) <= half) {
+                        openLightbox(c.p);
+                        return;
+                    }
+                }
+            });
+        }
+
+        // ==================== 渲染循环 ====================
+        function render(now) {
+            const dt = Math.min((now - lastTime) * 0.001, 0.1);
+            lastTime = now;
+
+            // ★ Lightbox 打开时冻结场景渲染（保持 rAF 链，避免恢复时 dt 跳变）
+            if (isLightboxOpen) {
+                requestAnimationFrame(render);
+                return;
+            }
+
+            elapsedTime += dt;
+            window.__fireworkFrameDt = dt;
+
+            if (window.updateMediaState) window.updateMediaState(dt);
+            const MEDIA = window.MEDIA || { audioLevel: 0, effectsOn: {} };
+            const fx = MEDIA.effectsOn || {};
+
+            // ★ 树旋转速度：节拍联动开关
+            const rotBoost = fx.treeRotation !== false ? 1.8 * MEDIA.audioLevel : 0;
+            rotPhase += dt * (0.15 + rotBoost);
+
+            const cosA = Math.cos(rotPhase);
+            const sinA = Math.sin(rotPhase);
+
+            ctx.fillStyle = '#02040a';
+            ctx.fillRect(0, 0, W, H);
+
+            drawAurora();
+            drawCodeOverlay();
+            drawStars();
+            drawShootingStars();
+            drawWaterAndReflection(cosA, sinA);
+            drawTreeParticles(cosA, sinA);
+            drawSpiralLights(cosA, sinA);
+            drawSnowflakeOrnaments(cosA, sinA);
+            drawPhotoParticles(cosA, sinA);
+            drawTopStar(cosA, sinA);
+            drawWaterMist();
+            drawSnowflakes();
+            drawTypography();
+            drawFireworks();
+
+            requestAnimationFrame(render);
+        }
+
+        // ==================== 绘制函数 ====================
+        function drawAurora() {
+            REAL_AURORA.renderSky(ctx, elapsedTime, W, treeBaseY);
+            const MEDIA = window.MEDIA;
+            const fx = (MEDIA && MEDIA.effectsOn) || {};
+            if (MEDIA && MEDIA.audioLevel > 0.02 && fx.auroraGlow !== false) {
+                const lvl = MEDIA.audioLevel;
+                ctx.save();
+                ctx.globalCompositeOperation = 'screen';
+                const g = ctx.createLinearGradient(0, 0, 0, treeBaseY);
+                g.addColorStop(0, 'rgba(110,90,255,' + (0.05 * lvl).toFixed(3) + ')');
+                g.addColorStop(0.45, 'rgba(120,255,200,' + (0.09 * lvl).toFixed(3) + ')');
+                g.addColorStop(1, 'rgba(255,120,220,' + (0.03 * lvl).toFixed(3) + ')');
+                ctx.fillStyle = g;
+                ctx.fillRect(0, 0, W, treeBaseY);
+                ctx.restore();
+            }
+        }
+
+        function drawCodeOverlay() {
+            ctx.save();
+            ctx.font = '12px "Courier New", monospace';
+            ctx.textAlign = 'left';
+            ctx.textBaseline = 'top';
+            const fade = clamp((elapsedTime - 0.5) / 3.0, 0, 1);
+            ctx.globalAlpha = 0.12 * fade;
+            ctx.fillStyle = '#a0d0ff';
+            const lineHeight = 18;
+            const totalHeight = codeLines.length * lineHeight;
+            const scrollY = (elapsedTime * 10) % totalHeight;
+            const startY = H * 0.08;
+            codeLines.forEach((line, i) => {
+                let baseY = startY + i * lineHeight - scrollY;
+                if (baseY < startY - lineHeight) baseY += totalHeight;
+                if (baseY > startY + totalHeight + lineHeight) return;
+                const breathY = Math.sin(elapsedTime * 0.8 + i) * 1.5;
+                let edgeFade = 1;
+                if (baseY < startY + 40) edgeFade = (baseY - startY) / 40;
+                if (baseY > startY + totalHeight - 40) edgeFade = (startY + totalHeight - baseY) / 40;
+                ctx.globalAlpha = 0.12 * fade * Math.max(0, edgeFade);
+                ctx.fillText(line, W * 0.03, baseY + breathY);
+            });
+            ctx.restore();
+        }
+
+        function drawStars() {
+            ctx.save();
+            stars.forEach(s => {
+                const twinkle = 0.3 + 0.7 * Math.sin(elapsedTime * 2 + s.phase);
+                ctx.globalAlpha = s.alpha * twinkle;
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, TAU); ctx.fill();
+            });
+            ctx.restore();
+        }
+
+        function drawShootingStars() {
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            ctx.lineCap = 'round';
+            shootingStars.forEach(s => {
+                if (elapsedTime < s.delay) return;
+                s.x += Math.cos(s.angle) * s.speed;
+                s.y += Math.sin(s.angle) * s.speed;
+                if (s.x > W + 100 || s.y > H + 100) {
+                    s.x = Math.random() * W * 0.5;
+                    s.y = -100;
+                    s.delay = elapsedTime + Math.random() * 5;
+                    s.speed = 4 + Math.random() * 6;
+                    s.len = 80 + Math.random() * 120;
+                    s.alpha = 0.4 + Math.random() * 0.6;
+                }
+                const tailX = s.x - Math.cos(s.angle) * s.len;
+                const tailY = s.y - Math.sin(s.angle) * s.len;
+                const grad = ctx.createLinearGradient(s.x, s.y, tailX, tailY);
+                grad.addColorStop(0, `rgba(255, 255, 255, ${s.alpha})`);
+                grad.addColorStop(0.2, `rgba(180, 220, 255, ${s.alpha * 0.6})`);
+                grad.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.beginPath(); ctx.moveTo(s.x, s.y); ctx.lineTo(tailX, tailY);
+                ctx.strokeStyle = grad; ctx.lineWidth = 2; ctx.stroke();
+                ctx.beginPath(); ctx.arc(s.x, s.y, 1.5, 0, TAU);
+                ctx.fillStyle = `rgba(255, 255, 255, ${s.alpha})`; ctx.fill();
+            });
+            ctx.restore();
+        }
+
+
+
+        function drawWaterAndReflection(cosA, sinA) {
+            ctx.save();
+            const waterGrad = ctx.createLinearGradient(0, treeBaseY, 0, H);
+            waterGrad.addColorStop(0, '#0a1224');
+            waterGrad.addColorStop(0.4, '#060a14');
+            waterGrad.addColorStop(1, '#02040a');
+            ctx.fillStyle = waterGrad;
+            ctx.fillRect(0, treeBaseY, W, H - treeBaseY);
+
+            REAL_AURORA.drawReflection(ctx, elapsedTime, W, H, treeBaseY, null);
+            drawStarReflection(ctx, stars, elapsedTime, treeBaseY, null);
+
+            // 树的倒影
+            ctx.save();
+            ctx.beginPath();
+            ctx.rect(0, treeBaseY, W, H - treeBaseY);
+            ctx.clip();
+            ctx.globalAlpha = 0.35;
+            ctx.globalCompositeOperation = 'screen';
+
+            const projectedReflect = [];
+            for (let i = 0; i < treeParticles.length; i++) {
+                const p = treeParticles[i];
+                const elapsed = elapsedTime - T_SWIRL_START - p.delay;
+                let progress = clamp(elapsed / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+                progress = easeOutCubic(progress);
+                const currentX = p.startX + (p.targetX - p.startX) * progress;
+                const currentZ = p.startZ + (p.targetZ - p.startZ) * progress;
+                const spiralAngle = progress * PI * 3;
+                const spiralRadius = (1 - progress) * 40;
+                const px = currentX + Math.cos(spiralAngle) * spiralRadius;
+                const py = p.startY + (p.targetY - p.startY) * progress;
+                const pz = currentZ + Math.sin(spiralAngle) * spiralRadius;
+                const rx = px * cosA - pz * sinA;
+                const rz = px * sinA + pz * cosA;
+                const scale = FOV / (CAMERA_Z + rz);
+                const waterDistortX = Math.sin(py * 0.05 + elapsedTime * 2) * 3;
+                const waterDistortY = Math.cos(py * 0.03 + elapsedTime * 1.5) * 2;
+                if (scale > 0 && progress > 0.1) {
+                    projectedReflect.push({
+                        x: centerX + rx * scale + waterDistortX,
+                        y: treeBaseY + Math.abs(py * scale) + waterDistortY,
+                        scale, color: p.color, size: p.size,
+                        alpha: p.alpha * progress * 0.6
+                    });
+                }
+            }
+            for (let i = 0; i < projectedReflect.length; i++) {
+                const p = projectedReflect[i];
+                const s = p.size * p.scale * 1.2;
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color + '1)';
+                ctx.beginPath(); ctx.arc(p.x, p.y, s, 0, TAU); ctx.fill();
+            }
+
+            // 倒影的螺旋线
+            const reflectPoints = [];
+            for (let i = 0; i < spiralLights.length; i++) {
+                const sl = spiralLights[i];
+                const lightProgress = clamp((elapsedTime - T_SWIRL_START) / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+                if (sl.t > lightProgress) continue;
+                const p = project(sl.x, sl.y, sl.z, cosA, sinA);
+                const waterDistortX = Math.sin(sl.y * 0.05 + elapsedTime * 2) * 4;
+                const waterDistortY = Math.cos(sl.y * 0.03 + elapsedTime * 1.5) * 3;
+                reflectPoints.push({
+                    x: p.x + waterDistortX,
+                    y: treeBaseY + Math.abs(sl.y * p.scale) + waterDistortY
+                });
+            }
+            if (reflectPoints.length > 2) {
+                ctx.beginPath();
+                ctx.moveTo(reflectPoints[0].x, reflectPoints[0].y);
+                for (let i = 1; i < reflectPoints.length; i++) ctx.lineTo(reflectPoints[i].x, reflectPoints[i].y);
+                ctx.strokeStyle = 'rgba(150, 210, 255, 0.15)';
+                ctx.lineWidth = 4; ctx.stroke();
+                ctx.strokeStyle = 'rgba(220, 245, 255, 0.3)';
+                ctx.lineWidth = 1.5; ctx.stroke();
+            }
+            ctx.restore();
+
+
+        }
+
+        function drawWaterMist() {
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            const mistY = treeBaseY - 20;
+            const grad = ctx.createLinearGradient(0, mistY, 0, treeBaseY + 60);
+            grad.addColorStop(0, 'rgba(120,180,255,0)');
+            grad.addColorStop(0.4, 'rgba(120,180,255,0.08)');
+            grad.addColorStop(0.7, 'rgba(80,150,255,0.15)');
+            grad.addColorStop(1, 'rgba(40,100,200,0)');
+            ctx.fillStyle = grad;
+            ctx.fillRect(centerX - W * 0.4, mistY, W * 0.8, 80);
+            const glowGrad = ctx.createRadialGradient(centerX, treeBaseY, 0, centerX, treeBaseY, TREE_BASE_RADIUS * 1.5);
+            glowGrad.addColorStop(0, 'rgba(150,210,255,0.2)');
+            glowGrad.addColorStop(0.5, 'rgba(100,170,255,0.05)');
+            glowGrad.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = glowGrad;
+            ctx.beginPath(); ctx.arc(centerX, treeBaseY, TREE_BASE_RADIUS * 1.5, 0, TAU); ctx.fill();
+            ctx.restore();
+        }
+
+        function drawTreeParticles(cosA, sinA) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const MEDIA = window.MEDIA || { audioLevel: 0, effectsOn: {} };
+            const fx = MEDIA.effectsOn || {};
+            // ★ 树亮度节拍联动开关
+            const audioBoost = fx.treeBrightness !== false ? (1 + MEDIA.audioLevel * 1.6) : 1;
+            const projected = [];
+            for (let i = 0; i < treeParticles.length; i++) {
+                const p = treeParticles[i];
+                const elapsed = elapsedTime - T_SWIRL_START - p.delay;
+                let progress = clamp(elapsed / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+                progress = easeOutCubic(progress);
+                const currentX = p.startX + (p.targetX - p.startX) * progress;
+                const currentZ = p.startZ + (p.targetZ - p.startZ) * progress;
+                const spiralAngle = progress * PI * 3;
+                const spiralRadius = (1 - progress) * 40;
+                const px = currentX + Math.cos(spiralAngle) * spiralRadius;
+                const py = p.startY + (p.targetY - p.startY) * progress;
+                const pz = currentZ + Math.sin(spiralAngle) * spiralRadius;
+                const rx = px * cosA - pz * sinA;
+                const rz = px * sinA + pz * cosA;
+                const scale = FOV / (CAMERA_Z + rz);
+                const twinkle = 0.5 + 0.5 * Math.sin(elapsedTime * p.twinkleSpeed + p.twinklePhase);
+                const alpha = Math.min(1, p.alpha * twinkle * audioBoost * (0.1 + 0.9 * progress));
+                if (alpha > 0.01 && scale > 0) {
+                    projected.push({
+                        x: centerX + rx * scale,
+                        y: treeBaseY + py * scale,
+                        scale, depth: rz, color: p.color, size: p.size, alpha
+                    });
+                }
+            }
+            projected.sort((a, b) => b.depth - a.depth);
+            for (let i = 0; i < projected.length; i++) {
+                const p = projected[i];
+                const s = p.size * p.scale * 1.2;
+                ctx.globalAlpha = p.alpha * 0.1;
+                ctx.fillStyle = p.color + '0.4)';
+                ctx.beginPath(); ctx.arc(p.x, p.y, s * 3, 0, TAU); ctx.fill();
+                ctx.globalAlpha = p.alpha;
+                ctx.fillStyle = p.color + '1)';
+                ctx.beginPath(); ctx.arc(p.x, p.y, s, 0, TAU); ctx.fill();
+            }
+            ctx.restore();
+        }
+
+        function drawSpiralLights(cosA, sinA) {
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            const lightProgress = clamp((elapsedTime - T_SWIRL_START) / (T_SWIRL_END - T_SWIRL_START), 0, 1);
+            if (lightProgress <= 0) { ctx.restore(); return; }
+            const projectedPoints = [];
+            for (let i = 0; i < spiralLights.length; i++) {
+                const sl = spiralLights[i];
+                if (sl.t > lightProgress) break;
+                const p = project(sl.x, sl.y, sl.z, cosA, sinA);
+                projectedPoints.push({ ...p, t: sl.t });
+            }
+            if (projectedPoints.length < 2) { ctx.restore(); return; }
+            ctx.beginPath();
+            ctx.moveTo(projectedPoints[0].x, projectedPoints[0].y);
+            for (let i = 1; i < projectedPoints.length; i++) ctx.lineTo(projectedPoints[i].x, projectedPoints[i].y);
+            ctx.strokeStyle = 'rgba(80, 160, 255, 0.15)';
+            ctx.lineWidth = 12; ctx.stroke();
+            ctx.strokeStyle = 'rgba(150, 210, 255, 0.4)';
+            ctx.lineWidth = 5; ctx.stroke();
+            ctx.beginPath();
+            ctx.moveTo(projectedPoints[0].x, projectedPoints[0].y);
+            for (let i = 1; i < projectedPoints.length; i++) ctx.lineTo(projectedPoints[i].x, projectedPoints[i].y);
+            const grad = ctx.createLinearGradient(
+                projectedPoints[0].x, projectedPoints[0].y,
+                projectedPoints[projectedPoints.length - 1].x, projectedPoints[projectedPoints.length - 1].y
+            );
+            grad.addColorStop(0, 'rgba(220, 245, 255, 0.5)');
+            grad.addColorStop(0.3, 'rgba(220, 245, 255, 0.9)');
+            grad.addColorStop(1, 'rgba(255, 255, 255, 0.1)');
+            ctx.strokeStyle = grad; ctx.lineWidth = 2; ctx.stroke();
+            ctx.restore();
+        }
+
+        function drawSingleSnowflake(size) {
+            function drawBranch(len) {
+                ctx.beginPath(); ctx.moveTo(0, 0); ctx.lineTo(0, -len); ctx.stroke();
+                const nodes = [0.3, 0.55, 0.8];
+                nodes.forEach((ratio, index) => {
+                    const yPos = -len * ratio;
+                    const branchLen = len * (0.4 - index * 0.08);
+                    const branchAngle = PI / 3;
+                    ctx.beginPath(); ctx.moveTo(0, yPos);
+                    ctx.lineTo(Math.cos(-PI / 2 - branchAngle) * branchLen, yPos + Math.sin(-PI / 2 - branchAngle) * branchLen);
+                    ctx.stroke();
+                    ctx.beginPath(); ctx.moveTo(0, yPos);
+                    ctx.lineTo(Math.cos(-PI / 2 + branchAngle) * branchLen, yPos + Math.sin(-PI / 2 + branchAngle) * branchLen);
+                    ctx.stroke();
+                });
+            }
+            for (let i = 0; i < 6; i++) {
+                ctx.save(); ctx.rotate(i * (PI / 3)); drawBranch(size); ctx.restore();
+            }
+            const grad = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 0.3);
+            grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+            grad.addColorStop(1, 'rgba(150, 200, 255, 0)');
+            ctx.beginPath(); ctx.arc(0, 0, size * 0.3, 0, TAU); ctx.fillStyle = grad; ctx.fill();
+        }
+
+        function drawSnowflakeOrnaments(cosA, sinA) {
+            const projected = [];
+            for (let i = 0; i < snowflakeOrnaments.length; i++) {
+                const o = snowflakeOrnaments[i];
+                const p = project(o.x, o.y, o.z, cosA, sinA);
+                projected.push({ ...p, ornament: o });
+            }
+            projected.sort((a, b) => b.depth - a.depth);
+            const ornamentProgress = clamp((elapsedTime - T_ORNAMENT_START) / (T_ORNAMENT_END - T_ORNAMENT_START), 0, 1);
+            projected.forEach(item => {
+                const o = item.ornament;
+                const s = item.scale;
+                let showProgress = clamp((ornamentProgress - o.t) / 0.3, 0, 1);
+                showProgress = easeInOutSine(showProgress);
+                if (showProgress <= 0 || s <= 0.05) return;
+                const size = o.size * s * showProgress;
+                const swing = Math.sin(elapsedTime * 1.5 + o.rotOffset) * o.swingAmp;
+                const rotation = o.rotOffset + elapsedTime * o.rotSpeed;
+                ctx.save();
+                ctx.translate(item.x, item.y);
+                ctx.rotate(swing + rotation);
+                ctx.globalAlpha = showProgress;
+                ctx.strokeStyle = 'rgba(220, 245, 255, 0.9)';
+                ctx.lineWidth = Math.max(0.6, 1.2 * s);
+                ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+                ctx.shadowColor = 'rgba(160, 220, 255, 0.8)';
+                ctx.shadowBlur = 10 * s;
+                drawSingleSnowflake(size);
+                ctx.restore();
+            });
+        }
+
+        // ★ 绘制照片粒子（延迟出现 + 淡入）
+        function drawPhotoParticles(cosA, sinA) {
+            if (photoParticles.length === 0) return;
+            const MEDIA = window.MEDIA || { audioLevel: 0, effectsOn: {} };
+            const fx = MEDIA.effectsOn || {};
+            const audioBoost = fx.photoPulse !== false ? (1 + MEDIA.audioLevel * 0.8) : 1;
+
+            const projected = [];
+            for (let i = 0; i < photoParticles.length; i++) {
+                const p = photoParticles[i];
+                if (elapsedTime < p.appearAt) continue;
+                const fadeIn = Math.min(1, (elapsedTime - p.appearAt) / p.fadeInDuration);
+
+                const bobY = Math.sin(elapsedTime * 1.2 + p.bobPhase) * 8;
+                const rx = p.x * cosA - p.z * sinA;
+                const rz = p.x * sinA + p.z * cosA;
+                const scale = FOV / (CAMERA_Z + rz);
+                if (scale <= 0) continue;
+                const screenX = centerX + rx * scale;
+                const screenY = treeBaseY + (p.y + bobY) * scale;
+                const size = p.size * scale * audioBoost;
+                if (size < 2) continue;
+
+                projected.push({
+                    screenX, screenY, size, depth: rz,
+                    rot: p.rot + elapsedTime * p.rotSpeed,
+                    img: p.img,
+                    fadeIn
+                });
+            }
+
+            projected.sort((a, b) => b.depth - a.depth);
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'source-over';
+            for (let i = 0; i < projected.length; i++) {
+                const p = projected[i];
+                const half = p.size / 2;
+                ctx.save();
+                ctx.translate(p.screenX, p.screenY);
+                ctx.rotate(p.rot);
+                ctx.globalAlpha = p.fadeIn;
+                ctx.shadowColor = 'rgba(180, 220, 255, 0.8)';
+                ctx.shadowBlur = 12;
+                ctx.fillStyle = 'rgba(255,255,255,0.92)';
+                ctx.fillRect(-half - 2, -half - 2, p.size + 4, p.size + 4);
+                ctx.shadowBlur = 0;
+                ctx.drawImage(p.img, -half, -half, p.size, p.size);
+                ctx.restore();
+            }
+            ctx.restore();
+        }
+
+        function drawTopStar(cosA, sinA) {
+            const starProg = clamp((elapsedTime - T_STAR_START) / (T_STAR_END - T_STAR_START), 0, 1);
+            if (starProg <= 0) return;
+            const easedStar = easeOutCubic(starProg);
+            const targetY = -TREE_HEIGHT - 30;
+            const currentY = targetY * easedStar;
+            const swayX = Math.sin(starProg * PI * 4) * 30 * (1 - easedStar);
+            const pr = project(swayX, currentY, 0, cosA, sinA);
+            const MEDIA = window.MEDIA || { audioLevel: 0, effectsOn: {} };
+            const fx = MEDIA.effectsOn || {};
+            const pulse = fx.topStarPulse !== false ? (1 + MEDIA.audioLevel * 0.7) : 1;
+            const baseSize = (25 - 10 * easedStar) * pr.scale * pulse;
+
+            ctx.save();
+            ctx.translate(pr.x, pr.y);
+            ctx.globalCompositeOperation = 'lighter';
+            // 光芒
+            for (let i = 0; i < 4; i++) {
+                const angle = (i / 4) * TAU + elapsedTime * 0.1;
+                const rayLen = baseSize * (3.5 + 1.5 * Math.sin(elapsedTime * 3 + i));
+                const alpha = 0.15 + 0.25 * Math.sin(elapsedTime * 2 + i);
+                ctx.save(); ctx.rotate(angle);
+                ctx.beginPath(); ctx.moveTo(0, 0);
+                ctx.lineTo(baseSize * 0.15, -rayLen); ctx.lineTo(-baseSize * 0.15, -rayLen);
+                ctx.closePath(); ctx.fillStyle = `rgba(200,230,255,${alpha})`; ctx.fill();
+                ctx.restore();
+            }
+            for (let i = 0; i < 8; i++) {
+                const angle = (i / 8) * TAU + PI / 8 + elapsedTime * 0.15;
+                const rayLen = baseSize * (2.0 + 1.0 * Math.sin(elapsedTime * 4 + i * 1.5));
+                const alpha = 0.1 + 0.15 * Math.sin(elapsedTime * 2.5 + i);
+                ctx.save(); ctx.rotate(angle);
+                ctx.beginPath(); ctx.moveTo(0, 0);
+                ctx.lineTo(baseSize * 0.08, -rayLen); ctx.lineTo(-baseSize * 0.08, -rayLen);
+                ctx.closePath(); ctx.fillStyle = `rgba(180,220,255,${alpha})`; ctx.fill();
+                ctx.restore();
+            }
+            const glow = ctx.createRadialGradient(0, 0, 0, 0, 0, baseSize * 5);
+            glow.addColorStop(0, 'rgba(255,255,255,1)');
+            glow.addColorStop(0.1, 'rgba(220,240,255,0.9)');
+            glow.addColorStop(0.3, 'rgba(150,210,255,0.3)');
+            glow.addColorStop(0.6, 'rgba(100,180,255,0.1)');
+            glow.addColorStop(1, 'rgba(0,0,0,0)');
+            ctx.fillStyle = glow;
+            ctx.beginPath(); ctx.arc(0, 0, baseSize * 5, 0, TAU); ctx.fill();
+            function drawStarShape(size, alpha, rotationOffset = 0, fillColor = '#ffffff') {
+                ctx.save(); ctx.rotate(rotationOffset);
+                ctx.beginPath();
+                for (let i = 0; i < 10; i++) {
+                    const r = i % 2 === 0 ? size : size * 0.4;
+                    const a = -PI / 2 + i * PI / 5;
+                    if (i === 0) ctx.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+                    else ctx.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+                }
+                ctx.closePath(); ctx.fillStyle = fillColor;
+                ctx.globalAlpha = alpha; ctx.fill(); ctx.restore();
+            }
+            drawStarShape(baseSize * 1.1, 0.2, 0, 'rgba(200,230,255,1)');
+            drawStarShape(baseSize * 0.9, 0.5, 0, 'rgba(230,245,255,1)');
+            drawStarShape(baseSize * 0.6, 0.9, 0, 'rgba(255,255,255,1)');
+            ctx.beginPath(); ctx.arc(0, 0, baseSize * 0.15, 0, TAU);
+            ctx.fillStyle = 'rgba(255,255,255,1)'; ctx.globalAlpha = 1; ctx.fill();
+            ctx.restore();
+        }
+
+        function drawSnowflakes() {
+            const MEDIA = window.MEDIA || { audioLevel: 0, effectsOn: {} };
+            const fx = MEDIA.effectsOn || {};
+            const speedBoost = fx.snowSpeed !== false ? (1 + MEDIA.audioLevel * 0.9) : 1;
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            snowflakes.forEach(f => {
+                f.y += f.speedY * speedBoost;
+                f.x += f.speedX + Math.sin(elapsedTime * 0.8 + f.phase) * f.sway * 0.5;
+                f.phase += 0.01;
+                if (f.y > H + 10) { f.y = -20; f.x = Math.random() * W; }
+                if (f.x < -20) f.x = W + 20;
+                if (f.x > W + 20) f.x = -20;
+                const twinkle = 0.5 + 0.5 * Math.sin(elapsedTime * 3 + f.phase);
+                ctx.globalAlpha = Math.min(1, f.alpha * twinkle * (1 + MEDIA.audioLevel * 0.8));
+                ctx.fillStyle = 'rgba(255,255,255,0.9)';
+                ctx.beginPath(); ctx.arc(f.x, f.y, f.r, 0, TAU); ctx.fill();
+            });
+            ctx.restore();
+        }
+
+        // ==================== 持续烟花系统 ====================
+        // Canvas 2D 粒子动画沿用主场景 requestAnimationFrame 时钟，
+        // 使用 lighter 叠加获得明亮的烟花发光效果。
+        function createFireworkBurst() {
+            const shapeNames = ['sphere', 'ring', 'heart', 'star', 'double-ring', 'spiral', 'willow'];
+            const shape = shapeNames[Math.floor(Math.random() * shapeNames.length)];
+            const hue = Math.floor(Math.random() * 360);
+            const count = 78 + Math.floor(Math.random() * 52);
+            const cx = W * (0.10 + Math.random() * 0.80);
+            const cy = H * (0.10 + Math.random() * 0.43);
+            const baseSpeed = 105 + Math.random() * 105;
+            const particles = [];
+
+            for (let i = 0; i < count; i++) {
+                const angle = (i / count) * TAU + (Math.random() - 0.5) * 0.045;
+                let dx = Math.cos(angle);
+                let dy = Math.sin(angle);
+                let speed = baseSpeed * (0.72 + Math.random() * 0.55);
+
+                if (shape === 'ring') {
+                    speed *= 0.92 + Math.random() * 0.12;
+                } else if (shape === 'double-ring') {
+                    speed *= (i % 2 === 0 ? 0.62 : 1.0) * (0.92 + Math.random() * 0.12);
+                } else if (shape === 'heart') {
+                    const a = (i / count) * TAU;
+                    const hx = 16 * Math.pow(Math.sin(a), 3);
+                    const hy = 13 * Math.cos(a) - 5 * Math.cos(2 * a) -
+                               2 * Math.cos(3 * a) - Math.cos(4 * a);
+                    const len = Math.max(0.001, Math.hypot(hx, hy));
+                    dx = hx / len;
+                    dy = -hy / len;
+                    speed *= 0.72 + Math.random() * 0.12;
+                } else if (shape === 'star') {
+                    const a = (i / count) * TAU;
+                    const arm = Math.abs(Math.cos(a * 2.5));
+                    speed *= 0.48 + arm * 0.62;
+                } else if (shape === 'spiral') {
+                    const a = angle + (i / count) * Math.PI * 2.4;
+                    dx = Math.cos(a);
+                    dy = Math.sin(a);
+                    speed *= 0.55 + (i / count) * 0.55;
+                } else if (shape === 'willow') {
+                    // 柳树烟花：初速度偏向下方，随后由重力拉出金色垂落弧线
+                    dy = Math.abs(dy) * 0.78 + 0.22;
+                    speed *= 0.55 + Math.random() * 0.55;
+                } else {
+                    speed *= 0.55 + Math.random() * 0.55;
+                }
+
+                const hueOffset = (Math.random() - 0.5) * 34;
+                particles.push({
+                    x: cx, y: cy, px: cx, py: cy,
+                    vx: dx * speed * (0.92 + Math.random() * 0.16),
+                    vy: dy * speed * (0.92 + Math.random() * 0.16),
+                    hue: (hue + hueOffset + 360) % 360,
+                    sat: 82 + Math.random() * 18,
+                    light: 55 + Math.random() * 25,
+                    age: 0,
+                    life: shape === 'willow' ? 2.4 + Math.random() * 1.0 : 1.45 + Math.random() * 1.0,
+                    size: 1.1 + Math.random() * 2.0,
+                    gravity: shape === 'willow' ? 88 : 48 + Math.random() * 30,
+                    drag: shape === 'willow' ? 0.986 : 0.982 + Math.random() * 0.012,
+                    twinkle: Math.random() * TAU
+                });
+            }
+
+            fireworkBursts.push({
+                x: cx, y: cy, age: 0,
+                flashLife: 0.16,
+                hue,
+                particles
+            });
+
+            // 额外闪光核心，增强爆炸瞬间的亮度
+            if (fireworkBursts.length > 12) fireworkBursts.shift();
+        }
+
+        function drawFireworks() {
+            if (elapsedTime < T_FIREWORK_START) return;
+
+            // 首次触发立即绽放；之后以随机间隔持续发射，偶尔双发
+            if (nextFireworkAt <= 0) nextFireworkAt = T_FIREWORK_START;
+            let safety = 0;
+            while (elapsedTime >= nextFireworkAt && safety++ < 3) {
+                createFireworkBurst();
+                if (Math.random() < 0.24) createFireworkBurst();
+                nextFireworkAt += 0.48 + Math.random() * 0.62;
+            }
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            ctx.lineCap = 'round';
+
+            for (let b = fireworkBursts.length - 1; b >= 0; b--) {
+                const burst = fireworkBursts[b];
+                burst.age += Math.min(0.05, Math.max(0, window.__fireworkFrameDt || (1 / 60)));
+
+                // 爆炸中心的短促闪光
+                if (burst.age < burst.flashLife) {
+                    const flashAlpha = 1 - burst.age / burst.flashLife;
+                    const radius = 10 + burst.age * 150;
+                    const flash = ctx.createRadialGradient(burst.x, burst.y, 0, burst.x, burst.y, radius);
+                    flash.addColorStop(0, `hsla(${burst.hue},100%,100%,${0.9 * flashAlpha})`);
+                    flash.addColorStop(0.18, `hsla(${burst.hue},100%,75%,${0.42 * flashAlpha})`);
+                    flash.addColorStop(1, `hsla(${burst.hue},100%,60%,0)`);
+                    ctx.fillStyle = flash;
+                    ctx.beginPath();
+                    ctx.arc(burst.x, burst.y, radius, 0, TAU);
+                    ctx.fill();
+                }
+
+                let alive = 0;
+                for (let i = 0; i < burst.particles.length; i++) {
+                    const p = burst.particles[i];
+                    if (p.age >= p.life) continue;
+                    alive++;
+
+                    const frameDt = Math.min(0.05, Math.max(0.008, (window.__fireworkFrameDt || 0.016)));
+                    p.px = p.x;
+                    p.py = p.y;
+                    p.vx *= Math.pow(p.drag, frameDt * 60);
+                    p.vy = p.vy * Math.pow(p.drag, frameDt * 60) + p.gravity * frameDt;
+                    p.x += p.vx * frameDt;
+                    p.y += p.vy * frameDt;
+                    p.age += frameDt;
+
+                    const lifeK = Math.max(0, 1 - p.age / p.life);
+                    const flicker = 0.72 + 0.28 * Math.sin(elapsedTime * 17 + p.twinkle);
+                    const alpha = lifeK * flicker;
+                    if (alpha <= 0.015) continue;
+
+                    ctx.globalAlpha = alpha;
+                    ctx.strokeStyle = `hsla(${p.hue},${p.sat}%,${p.light}%,${alpha})`;
+                    ctx.lineWidth = p.size * (0.45 + lifeK * 0.55);
+                    ctx.beginPath();
+                    ctx.moveTo(p.px, p.py);
+                    ctx.lineTo(p.x, p.y);
+                    ctx.stroke();
+
+                    ctx.fillStyle = `hsla(${p.hue},100%,${Math.min(96, p.light + 20)}%,${alpha})`;
+                    ctx.beginPath();
+                    ctx.arc(p.x, p.y, p.size * (0.45 + lifeK * 0.45), 0, TAU);
+                    ctx.fill();
+                }
+
+                if (alive === 0) fireworkBursts.splice(b, 1);
+            }
+
+            ctx.globalAlpha = 1;
+            ctx.restore();
+        }
+
+        function drawTypography() {
+            const textProg = clamp((elapsedTime - T_TEXT_START) / 2.0, 0, 1);
+            if (textProg <= 0) return;
+            const msg = (window.__greeting && window.__greeting.length) ? window.__greeting : 'Merry Christmas';
+            ctx.save();
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            const fontSize = Math.max(32, Math.min(76, W * 0.05));
+            const textY = H * 0.85;
+            ctx.font = `italic 400 ${fontSize}px "Snell Roundhand", "Brush Script MT", "Segoe Script", "Songti SC", cursive, serif`;
+            ctx.shadowColor = 'rgba(100,180,255,0.6)';
+            ctx.shadowBlur = 25;
+            ctx.globalAlpha = textProg * 0.3;
+            ctx.fillStyle = '#ffffff';
+            ctx.fillText(msg, centerX, textY + 2);
+            const textGrad = ctx.createLinearGradient(centerX - W * 0.3, textY - 40, centerX + W * 0.3, textY + 40);
+            textGrad.addColorStop(0, 'rgba(180,220,255,0.6)');
+            textGrad.addColorStop(0.5, 'rgba(255,255,255,1)');
+            textGrad.addColorStop(1, 'rgba(180,220,255,0.6)');
+            ctx.globalAlpha = textProg;
+            ctx.shadowBlur = 10;
+            ctx.fillStyle = textGrad;
+            ctx.fillText(msg, centerX, textY);
+            ctx.restore();
+        }
+
+        // ==================== 启动 ====================
+        function resize() {
+            DPR = Math.min(window.devicePixelRatio || 1, 2.5);
+            W = window.innerWidth; H = window.innerHeight;
+            canvas.width = W * DPR; canvas.height = H * DPR;
+            canvas.style.width = W + 'px'; canvas.style.height = H + 'px';
+            ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+            centerX = W / 2;
+            treeBaseY = H * TREE_BOTTOM_Y;
+            FOV = CAMERA_Z / 1.5;
+            buildSnowflakes();
+        }
+
+        let resizeTimer;
+        window.addEventListener('resize', () => {
+            clearTimeout(resizeTimer);
+            resizeTimer = setTimeout(resize, 200);
+        });
+
+        function init() {
+            resize();
+            buildTreeParticles();
+            buildSpiralLights();
+            buildSnowflakeOrnaments();
+            buildCodeOverlay();
+            buildShootingStars();
+            rotPhase = 0;
+            elapsedTime = 0;
+            fireworkBursts = [];
+            nextFireworkAt = 0;
+            window.__fireworkFrameDt = 1 / 60;
+            lastTime = performance.now();
+
+            // 清理旧 Lightbox 状态
+            isLightboxOpen = false;
+            if (lightboxHideTimer) { clearTimeout(lightboxHideTimer); lightboxHideTimer = null; }
+            if (photoLightbox) {
+                photoLightbox.classList.remove('active');
+                photoLightbox.style.display = 'none';
+            }
+
+            bindPhotoClick();
+            requestAnimationFrame(render);
+        }
+
+        window.__startMainScene = function () { init(); };
+        window.__addPhotosToScene = function (photos) { addPhotoParticles(photos); };
+    })();
+    </script>
+
+    <!-- ================================================================
+         开场动画（保留原版，由设置面板触发）
+         ================================================================ -->
+    <script>
+    (function () {
+        'use strict';
+        const cv = document.getElementById('openingCanvas');
+        const ctx = cv.getContext('2d', { alpha: true });
+        const hint = document.getElementById('skipHint');
+        const PI = Math.PI, TAU = PI * 2;
+
+        let W = 0, H = 0, DPR = 1;
+        const stars = [];
+        const drops = [];
+        const flashes = [];
+        let impactMarks = [];
+        let startT = 0, last = 0;
+        let done = false, mainStarted = false, fadeOut = 0;
+        let started = false;
+
+        const IMPACTS = [2.2, 3.1, 3.9, 4.7, 5.6, 6.3];
+        const T_DIVE0 = 1.6, T_DIVE1 = 6.0, T_RISE1 = 7.3, T_END = 8.6;
+
+        const easeInOut = (x) => -(Math.cos(PI * x) - 1) / 2;
+        const easeOut = (x) => 1 - Math.pow(1 - x, 3);
+        const clamp01 = (v) => v < 0 ? 0 : v > 1 ? 1 : v;
+
+        function resize() {
+            DPR = Math.min(window.devicePixelRatio || 1, 2);
+            W = window.innerWidth; H = window.innerHeight;
+            cv.width = W * DPR; cv.height = H * DPR;
+            cv.style.width = W + 'px'; cv.style.height = H + 'px';
+            ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+            buildStars();
+        }
+
+        function buildStars() {
+            stars.length = 0;
+            for (let i = 0; i < 220; i++) {
+                stars.push({
+                    x: Math.random() * W, y: Math.random() * H * 0.62,
+                    r: 0.4 + Math.random() * 1.3,
+                    alpha: 0.25 + Math.random() * 0.6,
+                    phase: Math.random() * TAU
+                });
+            }
+        }
+
+        function scheduleFalls() {
+            impactMarks = IMPACTS.map(function (ti) {
+                return { ti, x: W * (0.18 + 0.64 * Math.random()), done: false, px: 0, py: 0, hasPrev: false };
+            });
+        }
+
+        function horizonAt(t) {
+            const base = H * 0.60, dive = H * 0.46, rise = H * 0.565;
+            if (t < T_DIVE0) return base;
+            if (t < T_DIVE1) { const k = easeInOut((t - T_DIVE0) / (T_DIVE1 - T_DIVE0)); return base + (dive - base) * k; }
+            if (t < T_RISE1) { const k = easeOut((t - T_DIVE1) / (T_RISE1 - T_DIVE1)); return dive + (rise - dive) * k; }
+            return rise;
+        }
+
+        function spawnImpact(x, y, T) {
+            Ripples.add(x, y, 7.5, T);
+            Ripples.add(x, y, 4.0, T + 0.12);
+            flashes.push({ x, y, t0: T });
+            for (let i = 0; i < 26; i++) {
+                drops.push({
+                    x: x + (Math.random() - 0.5) * 14, y: y - 2,
+                    vx: (Math.random() - 0.5) * 240,
+                    vy: -(60 + Math.random() * 240),
+                    life: 0.7 + Math.random() * 0.7
+                });
+            }
+        }
+
+        function startMain() {
+            if (mainStarted) return;
+            mainStarted = true;
+            if (window.__startMainScene) window.__startMainScene();
+            if (hint) hint.style.display = 'none';
+        }
+
+        function skip() {
+            if (done || !started) return;
+            startMain();
+            done = true;
+            cv.style.opacity = '0';
+            cv.style.display = 'none';
+        }
+
+        function frame(nowMs) {
+            if (done) return;
+            const now = nowMs / 1000;
+            if (!startT) { startT = now; last = now; }
+            const dt = Math.min(now - last, 0.05);
+            last = now;
+            const T = now - startT;
+            const horizon = horizonAt(T);
+
+            const skyGrad = ctx.createLinearGradient(0, 0, 0, horizon);
+            skyGrad.addColorStop(0, '#01030a');
+            skyGrad.addColorStop(0.55, '#040b1c');
+            skyGrad.addColorStop(1, '#0a1730');
+            ctx.fillStyle = skyGrad;
+            ctx.fillRect(0, 0, W, horizon + 2);
+
+            ctx.save();
+            for (let i = 0; i < stars.length; i++) {
+                const s = stars[i];
+                const tw = 0.35 + 0.65 * Math.sin(T * 1.8 + s.phase);
+                ctx.globalAlpha = s.alpha * tw;
+                ctx.fillStyle = '#ffffff';
+                ctx.beginPath(); ctx.arc(s.x, s.y, s.r, 0, TAU); ctx.fill();
+            }
+            ctx.restore();
+
+            REAL_AURORA.renderSky(ctx, T, W, horizon);
+
+            const wg = ctx.createLinearGradient(0, horizon, 0, H);
+            wg.addColorStop(0, '#0b1526');
+            wg.addColorStop(0.35, '#060b16');
+            wg.addColorStop(1, '#02040a');
+            ctx.fillStyle = wg;
+            ctx.fillRect(0, horizon, W, H - horizon);
+
+            REAL_AURORA.drawReflection(ctx, T, W, H, horizon, function (x, y) { return Ripples.disp(x, y, T); });
+            drawStarReflection(ctx, stars, T, horizon, function (x, y) { return Ripples.disp(x, y, T); });
+
+            Ripples.draw(ctx, T);
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            for (let i = 0; i < 36; i++) {
+                const gx = (Math.sin(i * 12.9898) * 43758.5453) % 1;
+                const gy = (Math.sin(i * 78.233) * 12543.853) % 1;
+                const px = Math.abs(gx) * W;
+                const py = horizon + 12 + Math.abs(gy) * (H - horizon - 24);
+                const tw = 0.5 + 0.5 * Math.sin(T * 2.2 + i * 1.7);
+                ctx.globalAlpha = 0.05 + 0.1 * tw * (1 - (py - horizon) / (H - horizon));
+                ctx.fillStyle = '#cfe4ff';
+                ctx.beginPath(); ctx.arc(px + Math.sin(T * 0.7 + i) * 3, py, 1 + tw, 0, TAU); ctx.fill();
+            }
+            ctx.restore();
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'lighter';
+            for (let i = 0; i < impactMarks.length; i++) {
+                const m = impactMarks[i];
+                const t0 = m.ti - 1.5;
+                if (T < t0 || m.done) continue;
+                const p = Math.min(1, (T - t0) / 1.5);
+                const yImp = horizonAt(m.ti);
+                const y = -30 + (yImp + 30) * p * p;
+                const x = m.x + Math.sin(p * 3.1) * 9 * (1 - p);
+
+                if (m.hasPrev) {
+                    const vx = x - m.px, vy = y - m.py;
+                    const sp = Math.hypot(vx, vy);
+                    if (sp > 0.0001) {
+                        const ux = vx / sp, uy = vy / sp;
+                        const tailLen = Math.min(120, sp * 10);
+                        const tx = x - ux * tailLen;
+                        const ty = y - uy * tailLen;
+                        const nx = -uy, ny = ux;
+                        const headW = 2.0;
+                        const grad = ctx.createLinearGradient(x, y, tx, ty);
+                        grad.addColorStop(0, 'rgba(200,228,255,0.6)');
+                        grad.addColorStop(0.45, 'rgba(140,190,255,0.14)');
+                        grad.addColorStop(1, 'rgba(90,150,255,0)');
+                        ctx.fillStyle = grad;
+                        ctx.beginPath();
+                        ctx.moveTo(x + nx * headW, y + ny * headW);
+                        ctx.quadraticCurveTo(
+                            x - ux * tailLen * 0.55 + nx * headW * 0.5,
+                            y - uy * tailLen * 0.55 + ny * headW * 0.5,
+                            tx, ty
+                        );
+                        ctx.quadraticCurveTo(
+                            x - ux * tailLen * 0.55 - nx * headW * 0.5,
+                            y - uy * tailLen * 0.55 - ny * headW * 0.5,
+                            x - nx * headW, y - ny * headW
+                        );
+                        ctx.closePath();
+                        ctx.fill();
+                    }
+                }
+
+                const glowR = 9;
+                const g = ctx.createRadialGradient(x, y, 0, x, y, glowR);
+                g.addColorStop(0, 'rgba(235,245,255,0.85)');
+                g.addColorStop(0.35, 'rgba(170,215,255,0.30)');
+                g.addColorStop(1, 'rgba(120,170,255,0)');
+                ctx.fillStyle = g;
+                ctx.beginPath(); ctx.arc(x, y, glowR, 0, TAU); ctx.fill();
+                ctx.fillStyle = 'rgba(255,255,255,0.92)';
+                ctx.beginPath(); ctx.arc(x, y, 1.4, 0, TAU); ctx.fill();
+
+                m.px = x; m.py = y; m.hasPrev = true;
+                if (p >= 1) { m.done = true; spawnImpact(m.x, yImp, T); }
+            }
+            ctx.restore();
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            for (let i = drops.length - 1; i >= 0; i--) {
+                const d = drops[i];
+                d.vy += 900 * dt;
+                d.x += d.vx * dt; d.y += d.vy * dt;
+                d.life -= dt;
+                if (d.life <= 0 || d.y > horizon + 30) { drops.splice(i, 1); continue; }
+                ctx.globalAlpha = clamp01(d.life / 0.9) * 0.9;
+                ctx.fillStyle = '#dceeff';
+                ctx.beginPath(); ctx.arc(d.x, d.y, 1.4, 0, TAU); ctx.fill();
+            }
+            ctx.restore();
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            for (let i = flashes.length - 1; i >= 0; i--) {
+                const f = flashes[i];
+                const age = T - f.t0;
+                if (age > 0.6) { flashes.splice(i, 1); continue; }
+                const a = 1 - age / 0.6;
+                const r = 24 + 70 * (1 - a);
+                const g = ctx.createRadialGradient(f.x, f.y, 0, f.x, f.y, r);
+                g.addColorStop(0, 'rgba(255,255,255,' + (0.55 * a).toFixed(3) + ')');
+                g.addColorStop(0.4, 'rgba(190,225,255,' + (0.25 * a).toFixed(3) + ')');
+                g.addColorStop(1, 'rgba(120,170,255,0)');
+                ctx.fillStyle = g;
+                ctx.beginPath(); ctx.arc(f.x, f.y, r, 0, TAU); ctx.fill();
+            }
+            ctx.restore();
+
+            ctx.save();
+            ctx.globalCompositeOperation = 'screen';
+            const hl = ctx.createLinearGradient(0, horizon - 6, 0, horizon + 6);
+            hl.addColorStop(0, 'rgba(140,190,255,0)');
+            hl.addColorStop(0.5, 'rgba(140,190,255,0.10)');
+            hl.addColorStop(1, 'rgba(140,190,255,0)');
+            ctx.fillStyle = hl;
+            ctx.fillRect(0, horizon - 6, W, 12);
+            ctx.restore();
+
+            const fin = clamp01(T / 1.2);
+            if (fin < 1) { ctx.fillStyle = 'rgba(1,3,8,' + (1 - fin).toFixed(3) + ')'; ctx.fillRect(0, 0, W, H); }
+
+            if (T >= T_END && fadeOut === 0) { startMain(); fadeOut = 0.0001; }
+            if (fadeOut > 0) {
+                fadeOut = Math.min(1, fadeOut + dt / 0.9);
+                cv.style.opacity = String(1 - fadeOut);
+                if (fadeOut >= 1) { done = true; cv.style.display = 'none'; return; }
+            }
+            requestAnimationFrame(frame);
+        }
+
+        window.addEventListener('resize', function () { if (!done && started) resize(); });
+        window.addEventListener('pointerdown', skip);
+        window.addEventListener('keydown', skip);
+
+        window.__startOpening = function () {
+            if (started) return;
+            started = true;
+            done = false;
+            mainStarted = false;
+            fadeOut = 0;
+            startT = 0;
+            last = 0;
+            cv.style.display = '';
+            cv.style.opacity = '1';
+            resize();
+            scheduleFalls();
+            if (hint) hint.style.display = '';
+            requestAnimationFrame(frame);
+        };
+    })();
+    </script>
+
+    <!-- ================================================================
+         设置面板逻辑（音乐 + 照片 + 节拍联动开关 + 音频状态 UI 同步）
+         ================================================================ -->
+    <script>
+    (function () {
+        'use strict';
+
+        const overlay    = document.getElementById('setupOverlay');
+        const greetingIn = document.getElementById('greetingInput');
+        const musicBtn   = document.getElementById('musicBtn');
+        const musicInput = document.getElementById('musicInput');
+        const photoBtn   = document.getElementById('photoBtn');
+        const photoInput = document.getElementById('photoInput');
+        const startBtn   = document.getElementById('startBtn');
+        const mediaBar   = document.getElementById('mediaBar');
+        const toggleAudio = document.getElementById('toggleAudio');
+        const effectPanel = document.getElementById('effectPanel');
+
+        let chosenPhotos = [];
+        let musicLoadPromise = null;
+
+        /* ★ 统一刷新音频相关 UI：有音乐才显示开关 */
+        function refreshAudioUI() {
+            const hasMusic = !!(window.MEDIA && window.MEDIA.hasAudio);
+
+            if (mediaBar) {
+                mediaBar.style.display = hasMusic ? 'flex' : 'none';
+                mediaBar.style.opacity = hasMusic ? '1' : '0';
+                mediaBar.style.pointerEvents = hasMusic ? 'auto' : 'none';
+            }
+
+            if (toggleAudio) {
+                toggleAudio.style.display = hasMusic ? '' : 'none';
+                toggleAudio.disabled = !hasMusic;
+                toggleAudio.title = hasMusic ? '音乐开关' : '未选择音乐';
+                if (hasMusic && window.MEDIA) {
+                    toggleAudio.classList.toggle('off', !window.MEDIA.audioOn);
+                    toggleAudio.textContent = window.MEDIA.audioOn ? '♪' : '✕';
+                }
+            }
+
+            if (effectPanel) {
+                effectPanel.style.display = hasMusic ? 'flex' : 'none';
+                effectPanel.style.opacity = hasMusic ? '1' : '0';
+                effectPanel.style.pointerEvents = hasMusic ? 'auto' : 'none';
+            }
+        }
+        window.refreshAudioUI = refreshAudioUI;
+
+        /* 音乐 */
+        musicBtn.addEventListener('click', () => musicInput.click());
+
+        musicInput.addEventListener('change', function () {
+            const f = this.files && this.files[0];
+
+            if (!f) {
+                if (window.MEDIA) {
+                    MEDIA.hasAudio = false;
+                    MEDIA.audioOn = false;
+                    if (MEDIA.audioSource) { try { MEDIA.audioSource.stop(); } catch (e) {} }
+                    MEDIA.audioSource = null;
+                    MEDIA.analyser = null;
+                    MEDIA.audioGain = null;
+                }
+                musicBtn.textContent = '选择音频文件';
+                musicBtn.classList.remove('selected');
+                refreshAudioUI();
+                return;
+            }
+
+            musicBtn.textContent = '♪ 解码中…';
+            musicBtn.classList.add('selected');
+
+            musicLoadPromise = window.loadMusicFile(f).then(ok => {
+                if (ok) {
+                    musicBtn.textContent = '♪ ' + f.name.slice(0, 22);
+                } else {
+                    musicBtn.textContent = '音频解码失败，请换一个文件';
+                    musicBtn.classList.remove('selected');
+                }
+                return ok;
+            });
+        });
+
+        /* 照片：多选 */
+        photoBtn.addEventListener('click', () => photoInput.click());
+        photoInput.addEventListener('change', function () {
+            const files = this.files;
+            if (!files || files.length === 0) return;
+            chosenPhotos = [];
+            const count = files.length;
+            for (let i = 0; i < count; i++) {
+                const file = files[i];
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    chosenPhotos.push({ src: e.target.result });
+                    if (chosenPhotos.length === count) {
+                        photoBtn.textContent = `✓ 已选择 ${count} 张照片`;
+                        photoBtn.classList.add('selected');
+                    }
+                };
+                reader.readAsDataURL(file);
+            }
+        });
+
+        /* 节拍联动开关：写入 MEDIA.effectsOn */
+        if (effectPanel) {
+            effectPanel.addEventListener('change', function (e) {
+                const cb = e.target;
+                if (!cb.dataset.fx || !window.MEDIA || !window.MEDIA.effectsOn) return;
+                window.MEDIA.effectsOn[cb.dataset.fx] = cb.checked;
+            });
+        }
+
+        /* 开始 */
+        startBtn.addEventListener('click', async function () {
+            const g = greetingIn.value.trim();
+            window.__greeting = g.length ? g : 'Merry Christmas';
+
+            if (musicLoadPromise) {
+                await musicLoadPromise;
+                musicLoadPromise = null;
+            }
+
+            if (window.MEDIA && MEDIA.audioCtx && MEDIA.audioCtx.state === 'suspended') {
+                try { await MEDIA.audioCtx.resume(); } catch (e) {}
+            }
+
+            overlay.classList.add('hidden');
+            setTimeout(() => { overlay.style.display = 'none'; }, 720);
+
+            refreshAudioUI();
+
+            if (chosenPhotos.length > 0 && window.__addPhotosToScene) {
+                window.__addPhotosToScene(chosenPhotos);
+            }
+
+            if (window.__startOpening) window.__startOpening();
+        });
+
+        /* 音乐开关 */
+        toggleAudio.addEventListener('click', function () {
+            if (!window.MEDIA || !MEDIA.hasAudio || !MEDIA.audioGain) return;
+            MEDIA.audioOn = !MEDIA.audioOn;
+            MEDIA.audioGain.gain.value = MEDIA.audioOn ? 0.55 : 0;
+            toggleAudio.classList.toggle('off', !MEDIA.audioOn);
+            toggleAudio.textContent = MEDIA.audioOn ? '♪' : '✕';
+        });
+
+        greetingIn.addEventListener('keydown', function (e) {
+            if (e.key === 'Enter') startBtn.click();
+        });
+
+        // ★ 初始化 UI：此时通常还没有音乐，确保开关隐藏
+        refreshAudioUI();
+    })();
+    </script>
+</body>
+</html>
